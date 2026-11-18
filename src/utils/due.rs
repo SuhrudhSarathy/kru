@@ -85,6 +85,17 @@ pub fn format(due: Timestamp) -> String {
     }
 }
 
+/// When the day of `now` ends, in its time zone: the first instant of the
+/// next day. Anything due before it is due today or earlier.
+pub fn end_of_day(now: &Zoned) -> Result<Timestamp> {
+    let next = now
+        .date()
+        .tomorrow()
+        .and_then(|date| date.to_zoned(now.time_zone().clone()))
+        .map_err(|_| Error::InvalidDue("tomorrow".to_string()))?;
+    Ok(next.timestamp())
+}
+
 /// How far `at` is from `now`, rounded to the nearest unit,
 /// e.g. `in 3 days` or `2 hours ago`.
 pub fn relative(at: Timestamp, now: Timestamp) -> String {
@@ -187,6 +198,15 @@ mod tests {
                 "{printed}"
             );
         }
+    }
+
+    #[test]
+    fn end_of_day_is_the_start_of_tomorrow() {
+        let end = end_of_day(&now()).unwrap();
+        assert_eq!(end.to_string(), "2026-10-10T00:00:00Z");
+        let today = parse_at("today", &now()).unwrap().unwrap();
+        let tomorrow = parse_at("tomorrow", &now()).unwrap().unwrap();
+        assert!(today < end && end < tomorrow);
     }
 
     #[test]

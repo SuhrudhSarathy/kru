@@ -235,6 +235,12 @@ impl Task {
         !self.is_done() && self.due.is_some_and(|due| due < now)
     }
 
+    /// Whether the task is still open and due before `end_of_day` (see
+    /// [`crate::utils::due::end_of_day`]): due today, or overdue.
+    pub fn is_due_by(&self, end_of_day: Timestamp) -> bool {
+        !self.is_done() && self.due.is_some_and(|due| due < end_of_day)
+    }
+
     /// Every field, in display order. Views render and edit these
     /// generically, so adding a field here (and to [`Task::set`] if it is
     /// editable) is enough to show and edit it everywhere.

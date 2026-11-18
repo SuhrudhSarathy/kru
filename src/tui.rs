@@ -148,7 +148,7 @@ mod tests {
     use super::app::{Action, App, Focus, Mode};
     use super::{event, ui};
     use kru::Store;
-    use kru::task::{Priority, Status};
+    use kru::task::{Priority, Status, Task};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -606,6 +606,76 @@ mod tests {
         press(&mut app, KeyCode::Char('L'));
         assert!(!screen(&app).contains("diary"));
         assert_eq!(app.store.locked_count(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn t_shows_tasks_due_today_from_every_bucket() {
+        use jiff::{SignedDuration, Timestamp};
+        let dir = std::env::temp_dir().join(format!("kru-tui-{}", uuid::Uuid::new_v4()));
+        let mut store = Store::open(&dir).unwrap();
+        store.add_bucket("home").unwrap();
+        store.add_bucket("work").unwrap();
+        store.add_private_bucket("diary", "pw").unwrap();
+        let today = kru::utils::due::parse("today").unwrap().unwrap();
+        let days = |n: i64| Timestamp::now() + SignedDuration::from_hours(24 * n);
+        let tasks = [
+            ("home", Task::new("Water plants").with_due(today)),
+            ("work", Task::new("Late report").with_due(days(-3))),
+            ("work", Task::new("Next week").with_due(days(7))),
+            ("work", Task::new("Someday")),
+            ("diary", Task::new("Secret errand").with_due(today)),
+        ];
+        for (bucket, task) in tasks {
+            store.add_task(Some(bucket), task).unwrap();
+        }
+        let mut done = Task::new("Already done").with_due(days(-1));
+        done.set_status(Status::Done);
+        store.add_task(Some("home"), done).unwrap();
+        store.save().unwrap();
+
+        let mut app = App::new(Store::open(&dir).unwrap());
+        let listed = |app: &App| -> Vec<String> {
+            let tasks = app.open_tasks();
+            tasks.iter().map(|e| e.task.description.clone()).collect()
+        };
+
+        // Overdue first; locked private buckets stay hidden.
+        press(&mut app, KeyCode::Char('t'));
+        assert_eq!(app.focus, Focus::Tasks);
+        assert_eq!(listed(&app), ["Late report", "Water plants"]);
+        let screen_text = screen(&app);
+        assert!(
+            screen_text.contains("Due today · all buckets (2)"),
+            "{screen_text}"
+        );
+        assert!(screen_text.contains("Bucket"), "{screen_text}");
+
+        // Unlocking brings in private tasks.
+        press(&mut app, KeyCode::Char('P'));
+        type_text(&mut app, "pw");
+        assert_eq!(listed(&app).len(), 3);
+        assert!(listed(&app).contains(&"Secret errand".to_string()));
+
+        // Tasks added here are due today, so they stay in view.
+        app.update(Action::Add);
+        type_text(&mut app, "Call mum");
+        assert!(app.today);
+        assert_eq!(app.selected_task().unwrap().task.description, "Call mum");
+
+        // Completing a task drops it from the view.
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!(listed(&app).len(), 3);
+
+        // t again, or picking a bucket, goes back to a bucket's tasks.
+        press(&mut app, KeyCode::Char('t'));
+        assert!(!app.today);
+        press(&mut app, KeyCode::Char('t'));
+        press(&mut app, KeyCode::Char('h'));
+        press(&mut app, KeyCode::Char('j'));
+        assert!(!app.today);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

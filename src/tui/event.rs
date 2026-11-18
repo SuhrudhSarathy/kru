@@ -38,6 +38,7 @@ pub fn action_for(key: KeyEvent, mode: &Mode) -> Option<Action> {
             KeyCode::Char('S') => Action::Sync,
             KeyCode::Char('P') => Action::Unlock,
             KeyCode::Char('L') => Action::Lock,
+            KeyCode::Char('t') => Action::ToggleToday,
             _ => invalid(key),
         },
         Mode::Input { .. } => typing(key),

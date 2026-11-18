@@ -41,10 +41,15 @@ fn key_hints(app: &App) -> &'static str {
             task_keys!()
         ),
         (Mode::Normal, Focus::Buckets) => {
-            "j/k move · a add · e rename · r remove · u use · P/L unlock/lock · tab next pane · S sync · q quit"
+            "j/k move · a add · e rename · r remove · u use · t today · P/L unlock/lock · tab next pane · S sync · q quit"
         }
+        (Mode::Normal, Focus::Tasks) if app.today => concat!(
+            "t back to bucket · j/k move · x expand · a add (due today) · space done · ",
+            task_keys!(),
+            " · tab next pane · S sync · q quit"
+        ),
         (Mode::Normal, Focus::Tasks) => concat!(
-            "j/k move · x expand · a add · space done · ",
+            "j/k move · x expand · a add · t today · space done · ",
             task_keys!(),
             " · tab next pane · S sync · q quit"
         ),

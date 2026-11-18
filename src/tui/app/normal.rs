@@ -14,6 +14,11 @@ impl App {
                 self.error("No locked private buckets")
             }
             Action::Unlock => self.prompt(Prompt::Unlock, String::new()),
+            Action::ToggleToday => {
+                self.today = !self.today;
+                self.task_index = 0;
+                self.set_focus(Focus::Tasks);
+            }
             Action::Lock => {
                 self.expanded = None;
                 self.store.lock_all()?;
@@ -70,9 +75,11 @@ impl App {
     /// Moves the selection in the focused pane; the expanded view follows.
     fn step(&mut self, step: impl Fn(usize) -> usize) {
         match self.focus {
+            // Picking a bucket shows its tasks, leaving the today view.
             Focus::Buckets => {
                 self.bucket_index = step(self.bucket_index);
                 self.task_index = 0;
+                self.today = false;
             }
             Focus::Tasks => self.task_index = step(self.task_index),
             Focus::Done => self.done_index = step(self.done_index),

@@ -82,6 +82,8 @@ pub enum Action {
     Unlock,
     /// Lock private buckets again.
     Lock,
+    /// Switch the tasks pane between the selected bucket and the today view.
+    ToggleToday,
     Input(char),
     /// Alt+Enter or Ctrl+J while typing: a line break, in text fields.
     Newline,
@@ -106,6 +108,9 @@ pub struct App {
     pub bucket_index: usize,
     pub task_index: usize,
     pub done_index: usize,
+    /// The tasks pane shows open tasks due today or earlier, from every
+    /// (unlocked) bucket, instead of the selected bucket's.
+    pub today: bool,
     pub mode: Mode,
     /// The task shown in the expanded view, if open.
     pub expanded: Option<Uuid>,
@@ -136,6 +141,7 @@ impl App {
             bucket_index,
             task_index: 0,
             done_index: 0,
+            today: false,
             mode: Mode::Normal,
             expanded: None,
             open_file: None,

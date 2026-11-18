@@ -1,5 +1,5 @@
-//! The task tables: open tasks of the selected bucket, and done tasks of
-//! every bucket.
+//! The task tables: open tasks of the selected bucket (or, in the today
+//! view, tasks due today from every bucket), and done tasks of every bucket.
 //!
 //! Columns come from the tasks' own fields ([`kru::task::Task::fields`]),
 //! so a new listed field shows up here without changes. Descriptions wrap
@@ -27,18 +27,21 @@ const MIN_DESCRIPTION: u16 = 10;
 /// Widest the bucket column gets; longer names are cut off.
 const MAX_BUCKET: u16 = 20;
 
-/// Open tasks of the selected bucket.
+/// Open tasks of the selected bucket, or of the today view.
 pub(super) fn render_open(frame: &mut Frame, app: &App, area: Rect) {
     let focused = app.focus == Focus::Tasks;
+    let tasks = app.open_tasks();
     let title = match app.selected_bucket() {
+        _ if app.today => format!("Due today · all buckets ({})", tasks.len()),
         Some(bucket) => format!("Tasks in {}", bucket.name),
         None => "Tasks".to_string(),
     };
     let block = style::pane(&title, focused);
 
-    let tasks = app.open_tasks();
     if tasks.is_empty() {
-        let text = if app.selected_bucket().is_some() {
+        let text = if app.today {
+            "Nothing due today or overdue. Press t to go back to the bucket."
+        } else if app.selected_bucket().is_some() {
             "No open tasks. Press a to add one."
         } else {
             ""
@@ -48,7 +51,7 @@ pub(super) fn render_open(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let width = block.inner(area).width;
-    let table = task_table(&tasks, false, false, width)
+    let table = task_table(&tasks, app.today, false, width)
         .block(block)
         .row_highlight_style(style::highlight(focused));
     let mut state = TableState::default().with_selected(Some(app.task_index));

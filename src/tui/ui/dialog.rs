@@ -83,6 +83,7 @@ fn prompt_title(app: &App, prompt: Prompt) -> String {
         Prompt::AddBucket => "New bucket".to_string(),
         Prompt::RenameBucket => "Rename bucket".to_string(),
         Prompt::AddTask => match app.selected_bucket() {
+            Some(bucket) if app.today => format!("New task in {}, due today", bucket.name),
             Some(bucket) => format!("New task in {}", bucket.name),
             None => "New task".to_string(),
         },

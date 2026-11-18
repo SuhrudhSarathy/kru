@@ -1,9 +1,11 @@
 //! Which bucket and task are selected or expanded, and keeping the
 //! selection valid as lists change.
 
+use jiff::Zoned;
 use kru::Entry;
 use kru::bucket::Bucket;
 use kru::task::Task;
+use kru::utils::due;
 use uuid::Uuid;
 
 use super::{App, Focus, Result, UiError};
@@ -14,8 +16,12 @@ impl App {
         self.store.buckets().nth(self.bucket_index)
     }
 
-    /// Open tasks of the selected bucket, most urgent first.
+    /// Open tasks of the selected bucket, most urgent first. In the today
+    /// view: open tasks of every bucket that are due today or overdue.
     pub fn open_tasks(&self) -> Vec<Entry<'_>> {
+        if self.today {
+            return self.due_today();
+        }
         let Some(bucket) = self.selected_bucket() else {
             return Vec::new();
         };
@@ -27,6 +33,21 @@ impl App {
             .collect();
         open.sort_by(|a, b| a.task.cmp_urgency(b.task));
         open
+    }
+
+    /// Open tasks of every bucket due before the end of today, most urgent
+    /// (so most overdue) first. Locked private buckets aren't included.
+    fn due_today(&self) -> Vec<Entry<'_>> {
+        let Ok(end) = due::end_of_day(&Zoned::now()) else {
+            return Vec::new();
+        };
+        let mut due: Vec<_> = self
+            .store
+            .entries()
+            .filter(|e| e.task.is_due_by(end))
+            .collect();
+        due.sort_by(|a, b| a.task.cmp_urgency(b.task));
+        due
     }
 
     /// Done tasks of every bucket, most recently completed first.
@@ -83,6 +104,7 @@ impl App {
     pub(super) fn select_bucket(&mut self, id: Uuid) {
         if let Some(index) = self.store.buckets().position(|b| b.header.id == id) {
             self.bucket_index = index;
+            self.today = false;
             self.task_index = 0;
         }
     }

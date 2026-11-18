@@ -1,6 +1,7 @@
 //! Text prompts: typing into them and acting on the submitted text.
 
 use kru::task::Task;
+use kru::utils::due;
 
 use super::confirm::Op;
 use super::text::TextInput;
@@ -75,7 +76,15 @@ impl App {
             }
             Prompt::AddTask => {
                 if let Some(bucket) = self.selected_bucket().map(|b| b.name.clone()) {
-                    let id = self.store.add_task(Some(&bucket), Task::new(text.trim()))?;
+                    // In the today view, new tasks are due today so they
+                    // show up there.
+                    let mut task = Task::new(text.trim());
+                    if self.today
+                        && let Some(due) = due::parse("today")?
+                    {
+                        task = task.with_due(due);
+                    }
+                    let id = self.store.add_task(Some(&bucket), task)?;
                     self.focus = Focus::Tasks;
                     self.expanded = None;
                     self.select_task(id);

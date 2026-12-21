@@ -67,3 +67,10 @@ figure.shot kbd,figure.shot code{background:#2e2a26;border-color:#3d3731;color:#
 p.edit{margin-top:3em;font-size:.85rem;text-align:right}
 @media(max-width:860px){.toc ul{columns:1}}
 .card code{white-space:nowrap}
+
+/* themed scrollbars */
+*{scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+*::-webkit-scrollbar{width:8px;height:8px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px}
+*::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}

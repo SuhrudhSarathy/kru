@@ -8,7 +8,7 @@ impl App {
     /// Handles an action while no prompt or confirmation is open.
     pub(super) fn on_normal(&mut self, action: Action) -> Result<()> {
         match action {
-            Action::Quit => self.should_quit = true,
+            Action::Quit => self.confirm("Quit kru?".to_string(), Op::Quit),
             Action::Sync => self.sync_requested = true,
             Action::Unlock if self.store.locked_count() == 0 => {
                 self.error("No locked private buckets")
@@ -27,7 +27,7 @@ impl App {
             }
             Action::Back => match self.expanded {
                 Some(_) => self.expanded = None,
-                None => self.should_quit = true,
+                None => self.error("Invalid key: esc (press q to quit)"),
             },
             Action::Expand => {
                 self.expanded = match self.expanded {

@@ -32,6 +32,7 @@ pub(super) enum Op {
     RemoveBucket {
         name: String,
     },
+    Quit,
 }
 
 impl App {
@@ -68,6 +69,10 @@ impl App {
     /// Performs a confirmed change through the store and saves.
     fn apply(&mut self, op: Op) -> Result<()> {
         match op {
+            Op::Quit => {
+                self.should_quit = true;
+                Ok(())
+            }
             Op::EditTask { id, edits, close } => {
                 self.store.edit_task(id, &edits)?;
                 if close {

@@ -51,7 +51,7 @@ pub enum Mode {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Action {
     Quit,
-    /// Esc: closes the expanded view, otherwise quits.
+    /// Esc: closes the expanded view, otherwise an invalid key.
     Back,
     /// Opens or closes the expanded view of the selected task.
     Expand,

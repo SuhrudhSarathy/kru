@@ -750,7 +750,7 @@ mod tests {
         press(&mut app, KeyCode::Char('j'));
         assert_eq!(app.expanded_task().unwrap().num, 2);
 
-        // Esc closes the view first, and only quits when nothing is open.
+        // Esc closes the view first, and is otherwise ignored; q asks to quit.
         press(&mut app, KeyCode::Esc);
         assert!(app.expanded.is_none() && !app.should_quit);
 
@@ -760,6 +760,13 @@ mod tests {
         assert_eq!(app.store.entries().count(), 1);
 
         press(&mut app, KeyCode::Esc);
+        assert!(!app.should_quit);
+        press(&mut app, KeyCode::Char('q'));
+        assert!(!app.should_quit);
+        press(&mut app, KeyCode::Char('n'));
+        assert!(!app.should_quit);
+        press(&mut app, KeyCode::Char('q'));
+        press(&mut app, KeyCode::Char('y'));
         assert!(app.should_quit);
 
         let _ = std::fs::remove_dir_all(&dir);

@@ -15,11 +15,13 @@ impl App {
             }
             Action::Unlock => self.prompt(Prompt::Unlock, String::new()),
             Action::ToggleToday => {
+                self.anchor = None;
                 self.today = !self.today;
                 self.task_index = 0;
                 self.set_focus(Focus::Tasks);
             }
             Action::Lock => {
+                self.anchor = None;
                 self.expanded = None;
                 self.store.lock_all()?;
                 self.clamp_selection();
@@ -27,6 +29,7 @@ impl App {
             }
             Action::Back => match self.expanded {
                 Some(_) => self.expanded = None,
+                None if self.anchor.take().is_some() => {}
                 None => self.error("Invalid key: esc (press q to quit)"),
             },
             Action::Expand => {
@@ -35,12 +38,34 @@ impl App {
                     None => Some(self.require_selected()?.0),
                 };
             }
-            Action::Up => self.step(|i| i.saturating_sub(1)),
-            Action::Down => self.step(|i| i + 1),
+            Action::ExtendUp => self.extend(|i| i.saturating_sub(1))?,
+            Action::ExtendDown => self.extend(|i| i + 1)?,
+            Action::Up => {
+                self.anchor = None;
+                self.step(|i| i.saturating_sub(1))
+            }
+            Action::Down => {
+                self.anchor = None;
+                self.step(|i| i + 1)
+            }
             Action::FocusBuckets => self.set_focus(Focus::Buckets),
             Action::FocusTasks => self.set_focus(Focus::Tasks),
             Action::FocusNext => self.cycle_focus(1),
             Action::FocusPrev => self.cycle_focus(Focus::ORDER.len() - 1),
+
+            Action::Edit
+            | Action::Add
+            | Action::Remove
+            | Action::ToggleDone
+            | Action::CycleStatus
+            | Action::CyclePriority
+            | Action::EditDue
+            | Action::MoveTask
+            | Action::OpenMd
+                if self.has_multi_selection() =>
+            {
+                self.on_multi(action)?
+            }
 
             Action::Add | Action::Edit | Action::Remove | Action::UseBucket
                 if self.focus == Focus::Buckets =>
@@ -92,6 +117,7 @@ impl App {
 
     /// Focuses a pane, closing the expanded view.
     fn set_focus(&mut self, focus: Focus) {
+        self.anchor = None;
         self.focus = focus;
         self.expanded = None;
     }

@@ -4,6 +4,7 @@
 //! - `app.rs`: the state types, [`App::update`] and footer messages
 //! - `select`: which bucket and task are selected or expanded
 //! - `normal`: actions while no prompt or confirmation is open
+//! - `multi`: Shift+movement selecting several tasks, and acting on them
 //! - `edit`: editing a task's fields in the expanded view
 //! - `prompt`: text prompts and what their input does
 //! - `text`: the text field behind prompts and typing into a task's field
@@ -11,6 +12,7 @@
 
 mod confirm;
 mod edit;
+mod multi;
 mod normal;
 mod prompt;
 mod select;
@@ -57,6 +59,10 @@ pub enum Action {
     Expand,
     Up,
     Down,
+    /// Shift+Up: extends the multi-selection one task up.
+    ExtendUp,
+    /// Shift+Down: extends the multi-selection one task down.
+    ExtendDown,
     /// Previous option, while editing.
     Left,
     /// Next option, while editing.
@@ -108,6 +114,9 @@ pub struct App {
     pub bucket_index: usize,
     pub task_index: usize,
     pub done_index: usize,
+    /// Where a Shift+movement selection started, in the focused task pane;
+    /// the selection is every task between it and the highlighted one.
+    pub anchor: Option<usize>,
     /// The tasks pane shows open tasks due today or earlier, from every
     /// (unlocked) bucket, instead of the selected bucket's.
     pub today: bool,
@@ -141,6 +150,7 @@ impl App {
             bucket_index,
             task_index: 0,
             done_index: 0,
+            anchor: None,
             today: false,
             mode: Mode::Normal,
             expanded: None,

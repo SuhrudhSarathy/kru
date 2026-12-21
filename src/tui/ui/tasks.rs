@@ -10,6 +10,7 @@ use kru::task::{Field, field};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Stylize;
+use std::ops::RangeInclusive;
 use ratatui::text::{Line, Text};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
 
@@ -36,6 +37,11 @@ pub(super) fn render_open(frame: &mut Frame, app: &App, area: Rect) {
         Some(bucket) => format!("Tasks in {}", bucket.name),
         None => "Tasks".to_string(),
     };
+    let marked = focused.then(|| app.selection()).flatten();
+    let title = match &marked {
+        Some(range) => format!("{title} · {} selected", range.clone().count()),
+        None => title,
+    };
     let block = style::pane(&title, focused);
 
     if tasks.is_empty() {
@@ -51,7 +57,7 @@ pub(super) fn render_open(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let width = block.inner(area).width;
-    let table = task_table(&tasks, app.today, false, width)
+    let table = task_table(&tasks, app.today, false, width, marked)
         .block(block)
         .row_highlight_style(style::highlight(focused));
     let mut state = TableState::default().with_selected(Some(app.task_index));
@@ -62,9 +68,13 @@ pub(super) fn render_open(frame: &mut Frame, app: &App, area: Rect) {
 pub(super) fn render_done(frame: &mut Frame, app: &App, area: Rect) {
     let focused = app.focus == Focus::Done;
     let tasks = app.done_tasks();
+    let marked = focused.then(|| app.selection()).flatten();
+    let selected = marked
+        .as_ref()
+        .map_or(String::new(), |r| format!(" · {} selected", r.clone().count()));
     let block = Block::new()
         .borders(Borders::TOP)
-        .title(format!(" Done · all buckets ({}) ", tasks.len()))
+        .title(format!(" Done · all buckets ({}){selected} ", tasks.len()))
         .border_style(style::border(focused));
 
     if tasks.is_empty() {
@@ -74,7 +84,7 @@ pub(super) fn render_done(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let width = block.inner(area).width;
-    let table = task_table(&tasks, true, true, width)
+    let table = task_table(&tasks, true, true, width, marked)
         .block(block)
         .row_highlight_style(style::highlight(focused));
     let mut state = TableState::default().with_selected(Some(app.done_index));
@@ -84,7 +94,13 @@ pub(super) fn render_done(frame: &mut Frame, app: &App, area: Rect) {
 /// A table of `entries`, `width` cells wide: the task number, the bucket
 /// (if `with_bucket`), every listed field, then the wrapped description.
 /// `dim` greys out the rows.
-fn task_table(entries: &[Entry], with_bucket: bool, dim: bool, width: u16) -> Table<'static> {
+fn task_table(
+    entries: &[Entry],
+    with_bucket: bool,
+    dim: bool,
+    width: u16,
+    marked: Option<RangeInclusive<usize>>,
+) -> Table<'static> {
     let fields: Vec<Vec<Field>> = entries.iter().map(|e| e.task.fields()).collect();
     let columns = field::list_columns(&fields);
 
@@ -113,7 +129,8 @@ fn task_table(entries: &[Entry], with_bucket: bool, dim: bool, width: u16) -> Ta
     let rows: Vec<Row> = entries
         .iter()
         .zip(&fields)
-        .map(|(entry, fields)| {
+        .enumerate()
+        .map(|(at, (entry, fields))| {
             let mut cells = vec![Cell::from(entry.num.to_string()).style(style::fg(theme::NUMBER))];
             if with_bucket {
                 cells.push(Cell::from(entry.bucket.name.clone()));
@@ -126,7 +143,10 @@ fn task_table(entries: &[Entry], with_bucket: bool, dim: bool, width: u16) -> Ta
                 description_cell(&entry.task.description, description_width);
             cells.push(description);
 
-            let row = Row::new(cells).height(height);
+            let mut row = Row::new(cells).height(height);
+            if marked.as_ref().is_some_and(|r| r.contains(&at)) {
+                row = row.style(style::marked());
+            }
             if dim { row.dark_gray() } else { row }
         })
         .collect();

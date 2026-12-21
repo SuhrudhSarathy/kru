@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Terminal UI · kru</title>
 <meta name="description" content="kru: tasks, organised in buckets. A CLI and terminal UI task manager.">
-<meta property="og:title" content="Terminal UI · kru"><meta property="og:description" content="Tasks, organised in buckets. A CLI and terminal UI task manager."><meta property="og:type" content="website"><meta name="theme-color" content="#b4501e">
+<meta property="og:title" content="Terminal UI · kru"><meta property="og:description" content="Tasks, organised in buckets. A CLI and terminal UI task manager."><meta property="og:type" content="website"><meta name="theme-color" content="#121110">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css"><script defer src="script.js"></script></head><body><div class="layout">
 <nav class="side" id="side"><button class="menu" onclick="document.getElementById('side').classList.toggle('open')">Menu</button>
@@ -103,6 +103,7 @@
 <tr><td><kbd>l</kbd> / <kbd>→</kbd></td><td>Focus the tasks pane</td></tr>
 <tr><td><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd></td><td>Cycle panes forward / back</td></tr>
 <tr><td><kbd>t</kbd></td><td>Toggle the <a href="#today-view">today view</a></td></tr>
+<tr><td><kbd>Shift+↓</kbd> / <kbd>Shift+↑</kbd> (or <kbd>J</kbd> / <kbd>K</kbd>)</td><td>Select several tasks: extend a range from the highlighted task. <kbd>space</kbd>, <kbd>p</kbd>, <kbd>m</kbd> and <kbd>r</kbd> then apply to all of them (asks first); <kbd>Esc</kbd> or plain movement clears it</td></tr>
 <tr><td><kbd>x</kbd></td><td>Expand the selected task to see all details (<kbd>j</kbd>/<kbd>k</kbd> then steps through tasks)</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>Close the expanded view; otherwise ignored (invalid key)</td></tr>
 <tr><td><kbd>q</kbd> / <kbd>Ctrl+C</kbd></td><td>Quit (asks for confirmation; press <kbd>y</kbd>)</td></tr></table>

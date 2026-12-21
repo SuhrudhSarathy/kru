@@ -29,6 +29,18 @@ pub(super) enum Op {
     RemoveTask {
         id: Uuid,
     },
+    /// The same edit for every task in a multi-selection.
+    EditTasks {
+        ids: Vec<Uuid>,
+        edits: Vec<(&'static str, String)>,
+    },
+    MoveTasks {
+        ids: Vec<Uuid>,
+        to: String,
+    },
+    RemoveTasks {
+        ids: Vec<Uuid>,
+    },
     RemoveBucket {
         name: String,
     },
@@ -90,6 +102,27 @@ impl App {
             Op::RemoveTask { id } => {
                 let task = self.store.remove_task(id)?;
                 self.commit(format!("Removed \"{}\"", task.description))
+            }
+            Op::EditTasks { ids, edits } => {
+                for id in &ids {
+                    self.store.edit_task(*id, &edits)?;
+                }
+                self.anchor = None;
+                self.commit(format!("Updated {} tasks", ids.len()))
+            }
+            Op::MoveTasks { ids, to } => {
+                for id in &ids {
+                    self.store.move_task(*id, &to)?;
+                }
+                self.anchor = None;
+                self.commit(format!("Moved {} tasks to {to}", ids.len()))
+            }
+            Op::RemoveTasks { ids } => {
+                for id in &ids {
+                    self.store.remove_task(*id)?;
+                }
+                self.anchor = None;
+                self.commit(format!("Removed {} tasks", ids.len()))
             }
             Op::RemoveBucket { name } => {
                 self.store.remove_bucket(&name, true)?;

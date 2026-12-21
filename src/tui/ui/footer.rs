@@ -36,6 +36,9 @@ fn key_hints(app: &App) -> &'static str {
             "j/k field · h/l or space change option · enter type text · esc finish"
         }
         (Mode::Confirm(_), _) => "y confirm · n/esc cancel",
+        (Mode::Normal, _) if app.has_selection() => {
+            "j/k or esc clear · shift+j/k extend · space done/reopen · p priority · m move · r remove"
+        }
         (Mode::Normal, _) if app.expanded.is_some() => concat!(
             "x/esc close · j/k next task · space done/reopen · ",
             task_keys!()
@@ -49,12 +52,12 @@ fn key_hints(app: &App) -> &'static str {
             " · tab next pane · S sync · q quit"
         ),
         (Mode::Normal, Focus::Tasks) => concat!(
-            "j/k move · x expand · a add · t today · space done · ",
+            "j/k move · shift+j/k select · x expand · a add · t today · space done · ",
             task_keys!(),
             " · tab next pane · S sync · q quit"
         ),
         (Mode::Normal, Focus::Done) => concat!(
-            "j/k move · x expand · space reopen · ",
+            "j/k move · shift+j/k select · x expand · space reopen · ",
             task_keys!(),
             " · tab next pane · S sync · q quit"
         ),

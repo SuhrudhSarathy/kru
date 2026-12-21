@@ -32,6 +32,11 @@ pub(super) fn highlight(focused: bool) -> Style {
     }
 }
 
+/// Rows in a Shift+movement selection.
+pub(super) fn marked() -> Style {
+    Style::new().on_dark_gray()
+}
+
 /// Text in a theme colour.
 pub(super) fn fg(colour: Colour) -> Style {
     Style::new().fg(colour.into())

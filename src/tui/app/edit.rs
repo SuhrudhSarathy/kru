@@ -269,7 +269,7 @@ fn editable(task: &Task) -> Vec<Field> {
 }
 
 /// The option `by` steps from a choice field's value, wrapping around.
-fn next_option(field: &Field, by: isize) -> Result<String> {
+pub(super) fn next_option(field: &Field, by: isize) -> Result<String> {
     let Value::Choice { value, options } = &field.value else {
         return Err(UiError(format!(
             "{} has no options; press enter to type",

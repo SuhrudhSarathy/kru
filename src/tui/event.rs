@@ -13,11 +13,16 @@ pub fn action_for(key: KeyEvent, mode: &Mode) -> Option<Action> {
         return Some(Action::Quit);
     }
 
+    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
     let action = match mode {
         Mode::Normal => match key.code {
             KeyCode::Enter => return None,
             KeyCode::Char('q') => Action::Quit,
             KeyCode::Esc => Action::Back,
+            KeyCode::Up if shift => Action::ExtendUp,
+            KeyCode::Down if shift => Action::ExtendDown,
+            KeyCode::Char('K') => Action::ExtendUp,
+            KeyCode::Char('J') => Action::ExtendDown,
             KeyCode::Char('k') | KeyCode::Up => Action::Up,
             KeyCode::Char('j') | KeyCode::Down => Action::Down,
             KeyCode::Char('h') | KeyCode::Left => Action::FocusBuckets,

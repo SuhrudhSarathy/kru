@@ -98,6 +98,10 @@ impl App {
                     "Unlocked {opened} private bucket(s); L locks them again"
                 ));
             }
+            Prompt::MoveTask if self.has_multi_selection() => {
+                let to = self.store.bucket(text)?.name.clone();
+                self.confirm_move_selected(to);
+            }
             Prompt::MoveTask => {
                 let (id, label) = self.require_selected()?;
                 let to = self.store.bucket(text)?.name.clone();

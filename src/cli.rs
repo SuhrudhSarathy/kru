@@ -8,9 +8,11 @@ mod fields;
 mod json;
 mod output;
 pub mod password;
+mod quick;
 mod serve;
 pub mod sync;
 mod task;
+mod undo;
 
 use anyhow::Result;
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser, Subcommand};
@@ -37,6 +39,12 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Add a task from one line: `kru add "Pay rent fri high #home"`
+    Add(quick::QuickArgs),
+
+    /// Undo the last change to tasks or buckets; run it again to go further back
+    Undo,
+
     /// Add, list, edit and remove tasks
     #[command(subcommand)]
     Task(task::TaskCommand),
@@ -77,7 +85,7 @@ impl Command {
         match self {
             Command::Task(command) => command.changes_data(),
             Command::Bucket(command) => command.changes_data(),
-            Command::Prune { .. } => true,
+            Command::Add(_) | Command::Undo | Command::Prune { .. } => true,
             Command::Path | Command::Config { .. } | Command::Sync { .. } | Command::Serve(_) => {
                 false
             }
@@ -116,6 +124,8 @@ pub fn run(
     as_json: bool,
 ) -> Result<()> {
     match command {
+        Command::Add(args) => quick::run(args, store, as_json),
+        Command::Undo => undo::run(store, as_json),
         Command::Task(command) => task::run(command, store, fields, as_json),
         Command::Bucket(command) => bucket::run(command, store, as_json),
         Command::Config { command } => config::run(command, as_json),

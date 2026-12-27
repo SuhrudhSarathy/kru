@@ -137,7 +137,7 @@ main { flex: 1; min-height: 0; display: grid; }
 .bucket .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bucket .marker { flex: none; width: 1ch; color: var(--green); }
 .bucket.current .name { font-weight: 700; color: var(--cyan); }
-.bucket .more { flex: none; width: 48px; color: var(--muted); }
+.row .more { flex: none; width: 48px; padding: 0; color: var(--muted); }
 .account { padding: 14px 16px; border-top: 1px solid var(--line); }
 .account p { margin: 0 0 10px; font-size: 13px; overflow-wrap: anywhere; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -161,6 +161,7 @@ footer { border-top: 1px solid var(--line); background: var(--surface); }
 
 @media (max-width: 759px) {
   .pane:not(.focused) { display: none; }
+  .pane .head button { padding: 0 9px; }
 }
 
 /* A task's details go under its description, or in columns if they fit. */
@@ -222,6 +223,7 @@ dialog .head { flex: none; gap: 8px; padding-left: 8px; }
 dialog .head h2 { font-size: 15px; }
 dialog .content { display: flex; flex-direction: column; gap: 16px; padding: 16px; overflow-y: auto; }
 dialog .content > p { margin: 0; overflow-wrap: anywhere; }
+dialog .hint { font-size: 13px; }
 dialog .problem:empty { display: none; }
 dialog .stack { display: flex; flex-direction: column; gap: 8px; }
 dialog .stack button { text-align: left; }

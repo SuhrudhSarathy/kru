@@ -97,6 +97,7 @@ mod tests {
                 "priority",
                 "status",
                 "due",
+                "repeat",
                 "completed",
                 "created",
                 "edited",

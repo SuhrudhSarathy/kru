@@ -15,7 +15,7 @@
 <ol>
 <li>Open <code>kru</code>. Tasks are already ordered most urgent first, so the top of <b>Tasks</b> is what to do next.</li>
 <li>Press <kbd>s</kbd> on what you start (<code>in-progress</code>), <kbd>space</kbd> when it's done.</li>
-<li>Capture new work with <kbd>a</kbd>; set the due date with <kbd>d</kbd> (<code>fri</code>, <code>3d</code>, <code>tomorrow</code>).</li>
+<li>Capture new work with <kbd>a</kbd>; end the line with when it's due (<code>fri</code>, <code>3d</code>, <code>tomorrow 5pm</code>). Put off what can wait with <kbd>z</kbd>.</li>
 <li>Put long-running detail in notes with <kbd>o</kbd> rather than in the description.</li>
 <li>Finished tasks sit in <b>Done</b> for a week, then vanish. Reopen one with <kbd>space</kbd>.</li></ol>
 <h2 id="syncing-a-laptop-and-a-desktop">Syncing a laptop and a desktop</h2>
@@ -26,8 +26,8 @@ desktop$ kru sync init git@github.com:you/my-tasks.git   <span class="c"># same 
 kru config set autosync on     <span class="c"># background sync after changes</span></code></pre>
 <p>If both edit the same task before syncing, kru merges field by field, and the later edit wins for a field both touched. See <a href="sync.html">Syncing</a>.</p>
 <h2 id="quick-capture-from-the-shell">Quick capture from the shell</h2>
-<pre><code>alias t='kru task add -d'
-t "Call the dentist" --due tomorrow -p medium</code></pre>
+<pre><code>alias t='kru add'
+t "Call the dentist tomorrow medium"</code></pre>
 <h2 id="show-what-s-due-in-your-prompt-or-status-bar">Show what's due in your prompt or status bar</h2>
 <pre><code><span class="c"># count of open tasks due within a day</span>
 kru task list --json | jq --arg c "$(date -u -d '+1 day' +%FT%TZ)" \

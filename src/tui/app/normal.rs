@@ -2,6 +2,8 @@
 //! actions and task actions.
 
 use super::confirm::Op;
+use kru::utils::due;
+
 use super::{Action, App, Focus, Prompt, Result};
 
 impl App {
@@ -14,8 +16,17 @@ impl App {
                 self.error("No locked private buckets")
             }
             Action::Unlock => self.prompt(Prompt::Unlock, String::new()),
+            Action::Search => self.start_search(),
+            Action::Undo => match self.store.last_change()? {
+                Some(change) => self.confirm(
+                    format!("Undo the last change: {}?", change.summary),
+                    Op::Undo { change: change.id },
+                ),
+                None => self.info("Nothing to undo"),
+            },
             Action::ToggleToday => {
                 self.anchor = None;
+                self.search = None;
                 self.today = !self.today;
                 self.task_index = 0;
                 self.set_focus(Focus::Tasks);
@@ -30,6 +41,7 @@ impl App {
             Action::Back => match self.expanded {
                 Some(_) => self.expanded = None,
                 None if self.anchor.take().is_some() => {}
+                None if self.search.is_some() => self.end_search(),
                 None => self.error("Invalid key: esc (press q to quit)"),
             },
             Action::Expand => {
@@ -61,6 +73,7 @@ impl App {
             | Action::CycleStatus
             | Action::CyclePriority
             | Action::EditDue
+            | Action::Snooze(_)
             | Action::MoveTask
             | Action::OpenMd
                 if self.has_multi_selection() =>
@@ -82,6 +95,7 @@ impl App {
             | Action::CycleStatus
             | Action::CyclePriority
             | Action::EditDue
+            | Action::Snooze(_)
             | Action::MoveTask
             | Action::OpenMd => self.on_task(action)?,
 
@@ -102,11 +116,13 @@ impl App {
     /// Moves the selection in the focused pane; the expanded view follows.
     fn step(&mut self, step: impl Fn(usize) -> usize) {
         match self.focus {
-            // Picking a bucket shows its tasks, leaving the today view.
+            // Picking a bucket shows its tasks, leaving the today view or a
+            // search.
             Focus::Buckets => {
                 self.bucket_index = step(self.bucket_index);
                 self.task_index = 0;
                 self.today = false;
+                self.search = None;
             }
             Focus::Tasks => self.task_index = step(self.task_index),
             Focus::Done => self.done_index = step(self.done_index),
@@ -172,6 +188,16 @@ impl App {
             Action::EditDue => self.open_editor(Some("due"), true)?,
             Action::CycleStatus => self.open_editor(Some("status"), false)?,
             Action::CyclePriority => self.cycle_field("priority")?,
+            Action::Snooze(to) => {
+                let (id, label) = self.require_selected()?;
+                self.store.snooze_task(id, to)?;
+                self.select_task(id);
+                let due = self.store.find(id)?.task.due.map(due::format);
+                self.commit(format!(
+                    "{label} is now due {} (U to undo)",
+                    due.unwrap_or_default()
+                ))?;
+            }
             Action::ToggleDone => {
                 let to = if self.require_task()?.is_done() {
                     "todo"

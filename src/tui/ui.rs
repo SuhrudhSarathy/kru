@@ -16,7 +16,7 @@ mod tasks;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};
 
-use super::app::{App, Mode};
+use super::app::{App, Mode, Prompt};
 
 /// Draws the whole screen: buckets and open tasks on top, done tasks below,
 /// the footer, then any overlay (expanded task, prompt, confirmation).
@@ -40,6 +40,10 @@ pub fn render(frame: &mut Frame, app: &App) {
     }
     match &app.mode {
         Mode::Normal | Mode::Edit(_) => {}
+        Mode::Input {
+            prompt: Prompt::Search,
+            ..
+        } => {}
         Mode::Input { prompt, buffer } => dialog::render_input(frame, app, *prompt, buffer),
         Mode::Confirm(pending) => dialog::render_confirm(frame, pending),
     }

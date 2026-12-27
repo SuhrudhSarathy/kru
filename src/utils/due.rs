@@ -4,11 +4,13 @@
 //! - `none` / `clear` / `-`          → no due date
 //! - `today`, `tomorrow`             → end of that day
 //! - `mon` … `sunday`                → end of the next such weekday
+//! - `next week`                     → end of next Monday
 //! - `2026-10-12`                    → end of that day
+//! - `fri 17:00`, `tomorrow 9am`     → that day, at that time
 //! - `2026-10-12 17:00` / `…T17:00`  → that exact time
 //! - `3d`, `+2h`, `1w`, `2 days`     → now plus that span
 
-use jiff::civil::{Date, DateTime, Weekday};
+use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::{Span, Timestamp, Zoned};
 
 use crate::utils::error::{Error, Result};
@@ -35,10 +37,18 @@ pub fn parse_at(input: &str, now: &Zoned) -> Result<Option<Timestamp>> {
         Ok(Some(zoned.timestamp()))
     };
 
-    match s.as_str() {
-        "today" => return end_of(now.date()),
-        "tomorrow" => return end_of(now.date().tomorrow().map_err(|_| invalid())?),
-        _ => {}
+    if let Some(date) = parse_day(&s, now) {
+        return end_of(date);
+    }
+    if let Some((day, time)) = s.rsplit_once(' ')
+        && let Some(date) = parse_day(day.trim_end(), now)
+        && let Some(time) = parse_time(time)
+    {
+        let zoned = date
+            .to_datetime(time)
+            .to_zoned(now.time_zone().clone())
+            .map_err(|_| invalid())?;
+        return Ok(Some(zoned.timestamp()));
     }
     // Accept what `format` prints, e.g. `Sat 2026-10-10 16:26`.
     if let Some((first, rest)) = s.split_once(' ')
@@ -46,16 +56,6 @@ pub fn parse_at(input: &str, now: &Zoned) -> Result<Option<Timestamp>> {
         && rest.starts_with(|c: char| c.is_ascii_digit())
     {
         return parse_at(rest, now);
-    }
-    if let Some(weekday) = parse_weekday(&s) {
-        return end_of(now.date().nth_weekday(1, weekday).map_err(|_| invalid())?);
-    }
-    // `Date` also parses datetimes (dropping the time), so only try it
-    // when no time is given.
-    if !s.contains(':')
-        && let Ok(date) = s.parse::<Date>()
-    {
-        return end_of(date);
     }
     if let Ok(datetime) = s.parse::<DateTime>() {
         let zoned = datetime
@@ -115,8 +115,71 @@ pub fn relative(at: Timestamp, now: Timestamp) -> String {
     }
 }
 
+/// How far [`snooze`] pushes a due date.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Snooze {
+    Tomorrow,
+    /// To next Monday.
+    NextWeek,
+}
+
+/// The due date `due` pushed `to` later, keeping its time of day. A task
+/// that is due after today is pushed from that day on, never pulled closer.
+pub fn snooze(due: Option<Timestamp>, to: Snooze, now: &Zoned) -> Result<Timestamp> {
+    let due = due.map(|due| due.to_zoned(now.time_zone().clone()));
+    let from = (due.as_ref()).map_or(now.date(), |due| due.date().max(now.date()));
+    let time = match &due {
+        Some(due) => due.time(),
+        None => Time::constant(23, 59, 59, 0),
+    };
+    let date = match to {
+        Snooze::Tomorrow => from.tomorrow(),
+        Snooze::NextWeek => from.nth_weekday(1, Weekday::Monday),
+    };
+    date.and_then(|date| date.to_datetime(time).to_zoned(now.time_zone().clone()))
+        .map(|zoned| zoned.timestamp())
+        .map_err(|_| Error::InvalidDue("snoozed".to_string()))
+}
+
+/// Parses a day: `today`, `fri`, `next week`, `2026-10-12`.
+fn parse_day(s: &str, now: &Zoned) -> Option<Date> {
+    let today = now.date();
+    match s {
+        "today" => Some(today),
+        "tomorrow" => today.tomorrow().ok(),
+        "next week" => today.nth_weekday(1, Weekday::Monday).ok(),
+        _ => match parse_weekday(s) {
+            Some(weekday) => today.nth_weekday(1, weekday).ok(),
+            // `Date` also parses datetimes, dropping the time.
+            None if s.contains(':') => None,
+            None => s.parse().ok(),
+        },
+    }
+}
+
+/// Parses a time of day: `17:00`, `9am`, `5:30pm`.
+fn parse_time(s: &str) -> Option<Time> {
+    let (clock, noon) = match (s.strip_suffix("am"), s.strip_suffix("pm")) {
+        (Some(clock), _) => (clock, Some(0)),
+        (_, Some(clock)) => (clock, Some(12)),
+        _ => (s, None),
+    };
+    let (hour, minute) = match clock.split_once(':') {
+        Some((hour, minute)) if minute.len() == 2 => (hour, minute.parse().ok()?),
+        None if noon.is_some() => (clock, 0),
+        _ => return None,
+    };
+    let hour: i8 = hour.parse().ok()?;
+    let hour = match noon {
+        Some(noon) if (1..=12).contains(&hour) => hour % 12 + noon,
+        Some(_) => return None,
+        None => hour,
+    };
+    Time::new(hour, minute, 0, 0).ok()
+}
+
 /// Parses a full or abbreviated English weekday name.
-fn parse_weekday(s: &str) -> Option<Weekday> {
+pub(crate) fn parse_weekday(s: &str) -> Option<Weekday> {
     let weekday = match s {
         "mon" | "monday" => Weekday::Monday,
         "tue" | "tues" | "tuesday" => Weekday::Tuesday,
@@ -153,6 +216,34 @@ mod tests {
         assert_eq!(parsed("mon"), "2026-10-12 23:59");
         assert_eq!(parsed("friday"), "2026-10-16 23:59");
         assert_eq!(parse_at("none", &now()).unwrap(), None);
+    }
+
+    #[test]
+    fn days_with_a_time() {
+        assert_eq!(parsed("next week"), "2026-10-12 23:59");
+        assert_eq!(parsed("fri 17:00"), "2026-10-16 17:00");
+        assert_eq!(parsed("tomorrow 9am"), "2026-10-10 09:00");
+        assert_eq!(parsed("today 12:30pm"), "2026-10-09 12:30");
+        assert_eq!(parsed("mon 12am"), "2026-10-12 00:00");
+        assert_eq!(parsed("2026-12-01 5pm"), "2026-12-01 17:00");
+        for invalid in ["fri 25:00", "fri 13pm", "fri 9", "17:00", "fri 0am"] {
+            assert!(parse_at(invalid, &now()).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn snoozing_never_pulls_a_task_closer() {
+        let snoozed = |due: &str, to| {
+            let due = parse_at(due, &now()).unwrap();
+            let at = snooze(due, to, &now()).unwrap();
+            at.strftime("%Y-%m-%d %H:%M").to_string()
+        };
+        assert_eq!(snoozed("none", Snooze::Tomorrow), "2026-10-10 23:59");
+        assert_eq!(snoozed("2026-10-01", Snooze::Tomorrow), "2026-10-10 23:59");
+        assert_eq!(snoozed("today 17:00", Snooze::Tomorrow), "2026-10-10 17:00");
+        assert_eq!(snoozed("2026-10-20", Snooze::Tomorrow), "2026-10-21 23:59");
+        assert_eq!(snoozed("today", Snooze::NextWeek), "2026-10-12 23:59");
+        assert_eq!(snoozed("mon", Snooze::NextWeek), "2026-10-19 23:59");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Changes waiting for the user to press `y`, and applying them.
 
+use kru::utils::due;
 use uuid::Uuid;
 
 use super::{Action, App, Mode, Result};
@@ -43,6 +44,10 @@ pub(super) enum Op {
     },
     RemoveBucket {
         name: String,
+    },
+    /// Undo this change (see [`kru::Store::undo`]).
+    Undo {
+        change: Uuid,
     },
     Quit,
 }
@@ -92,8 +97,9 @@ impl App {
                 }
                 // The edit may have moved the task in the sorted list.
                 self.select_task(id);
+                let next = self.next_tasks()?;
                 let num = self.store.find(id)?.num;
-                self.commit(format!("Updated task #{num}"))
+                self.commit(format!("Updated task #{num}{next}"))
             }
             Op::MoveTask { id, to } => {
                 self.store.move_task(id, &to)?;
@@ -108,7 +114,8 @@ impl App {
                     self.store.edit_task(*id, &edits)?;
                 }
                 self.anchor = None;
-                self.commit(format!("Updated {} tasks", ids.len()))
+                let next = self.next_tasks()?;
+                self.commit(format!("Updated {} tasks{next}", ids.len()))
             }
             Op::MoveTasks { ids, to } => {
                 for id in &ids {
@@ -126,6 +133,28 @@ impl App {
                 self.store.remove_bucket(&name, true)?;
                 self.commit(format!("Removed bucket {name}"))
             }
+            Op::Undo { change } => {
+                let selected = self.selected_task().map(|e| e.task.header.id);
+                let undone = self.store.undo(Some(change));
+                self.anchor = None;
+                self.clamp_selection();
+                if let Some(id) = selected {
+                    self.select_task(id);
+                }
+                self.info(format!("Undid: {}", undone?));
+                Ok(())
+            }
         }
+    }
+
+    /// Says when the tasks after repeating ones just finished are due.
+    fn next_tasks(&mut self) -> Result<String> {
+        let mut text = String::new();
+        for (_, id) in self.store.take_repeated() {
+            let task = self.store.find(id)?.task;
+            let due = task.due.map(due::format).unwrap_or_default();
+            text.push_str(&format!(" · next \"{}\" is due {due}", task.description));
+        }
+        Ok(text)
     }
 }

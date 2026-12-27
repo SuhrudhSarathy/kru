@@ -19,6 +19,7 @@
 ├── notes/
 │   └── &lt;task id&gt;.md       <span class="c"># markdown notes (plain buckets only)</span>
 ├── tombstones.json     <span class="c"># what was deleted, and when (for sync)</span>
+├── undo.bak            <span class="c"># the last changes, for undo; device-local, not synced</span>
 ├── .lock               <span class="c"># held while saving</span>
 └── .git/, .gitignore, sync.log   <span class="c"># only once sync is set up</span></code></pre>
 <p>Find the directory with <code>kru path</code>. Everything is readable JSON (except private buckets, which are sealed), so you can back it up with any tool.</p>

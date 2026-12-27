@@ -242,9 +242,9 @@ mod tests {
         );
 
         // Unknown keys raise an error and change nothing.
-        press(&mut app, KeyCode::Char('z'));
+        press(&mut app, KeyCode::Char('w'));
         let message = app.message.as_ref().unwrap();
-        assert!(message.is_error && message.text.contains('z'));
+        assert!(message.is_error && message.text.contains('w'));
 
         // Done tasks move to the bottom pane, which spans every bucket.
         press(&mut app, KeyCode::Char(' '));
@@ -603,6 +603,142 @@ mod tests {
         assert_eq!(app.store.locked_count(), 1);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An app on a new store with the buckets `home` (selected) and `work`.
+    fn app_with_buckets() -> (std::path::PathBuf, App) {
+        let dir = std::env::temp_dir().join(format!("kru-tui-{}", uuid::Uuid::new_v4()));
+        let mut store = Store::open(&dir).unwrap();
+        store.add_bucket("home").unwrap();
+        store.add_bucket("work").unwrap();
+        store.save().unwrap();
+        (dir, App::new(store))
+    }
+
+    fn listed(app: &App) -> Vec<String> {
+        let tasks = app.open_tasks();
+        tasks.iter().map(|e| e.task.description.clone()).collect()
+    }
+
+    #[test]
+    fn a_new_tasks_fields_can_be_typed_after_it() {
+        let (dir, mut app) = app_with_buckets();
+        press(&mut app, KeyCode::Char('a'));
+        assert!(screen(&app).contains("end with: fri"));
+        for c in "Pay rent tomorrow high #work".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        let typing = screen(&app);
+        assert!(typing.contains("· high · in work"), "{typing}");
+        press(&mut app, KeyCode::Enter);
+        let entry = app.store.entry(1).unwrap();
+        assert_eq!(entry.task.description, "Pay rent");
+        assert_eq!(entry.task.priority, Priority::High);
+        assert_eq!(entry.bucket.name, "work");
+        assert!(entry.task.due.is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn slash_searches_every_bucket_as_you_type() {
+        let (dir, mut app) = app_with_buckets();
+        for line in [
+            "Pay rent",
+            "Pay the plumber #work",
+            "Buy milk",
+            "Paint fence",
+        ] {
+            press(&mut app, KeyCode::Char('a'));
+            type_text(&mut app, line);
+        }
+        app.update(Action::Up);
+        press(&mut app, KeyCode::Char('/'));
+        for c in "pay".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert_eq!(listed(&app), ["Pay rent", "Pay the plumber"]);
+        let shown = screen(&app);
+        assert!(shown.contains("Found · all buckets (2)"), "{shown}");
+        assert!(shown.contains("/pay"), "{shown}");
+
+        // Words in any order; Enter goes to the results, where keys work.
+        for c in " the".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(listed(&app), ["Pay the plumber"]);
+        press(&mut app, KeyCode::Char('p'));
+        let plumber = app.selected_task().unwrap();
+        assert_eq!(plumber.task.priority, Priority::Medium);
+
+        // Done tasks are found too.
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('y'));
+        assert!(listed(&app).is_empty() && app.done_tasks().len() == 1);
+        press(&mut app, KeyCode::Char('/'));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.focus, Focus::Done);
+
+        // Esc goes back to the bucket.
+        press(&mut app, KeyCode::Esc);
+        assert!(app.search.is_none());
+        assert_eq!(listed(&app).len(), 3);
+        press(&mut app, KeyCode::Char('/'));
+        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Esc);
+        assert!(app.search.is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn z_snoozes_and_u_undoes() {
+        let (dir, mut app) = app_with_buckets();
+        for line in ["Pay rent today", "Water plants today daily"] {
+            press(&mut app, KeyCode::Char('a'));
+            type_text(&mut app, line);
+        }
+        let due = |app: &App, num| app.store.entry(num).unwrap().task.due;
+        let day = |text: &str| kru::utils::due::parse(text).unwrap();
+        app.update(Action::Up);
+        press(&mut app, KeyCode::Char('z'));
+        assert!(matches!(app.mode, Mode::Normal), "without asking");
+        assert_eq!(due(&app, 1), day("tomorrow"));
+        assert_eq!(app.selected_task().unwrap().task.description, "Pay rent");
+
+        // Undoing asks, saying what.
+        press(&mut app, KeyCode::Char('U'));
+        assert!(screen(&app).contains("Undo the last change: changed \"Pay rent\""));
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!(due(&app, 1), day("today"));
+
+        // Several at once, undone together.
+        press(&mut app, KeyCode::Char('J'));
+        press(&mut app, KeyCode::Char('Z'));
+        assert_eq!(
+            (due(&app, 1), due(&app, 2)),
+            (day("next week"), day("next week"))
+        );
+        press(&mut app, KeyCode::Char('U'));
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!((due(&app, 1), due(&app, 2)), (day("today"), day("today")));
+
+        // Finishing a repeating task says when the next one is due.
+        app.update(Action::Down);
+        app.update(Action::Down);
+        press(&mut app, KeyCode::Char(' '));
+        press(&mut app, KeyCode::Char('y'));
+        let message = &app.message.as_ref().unwrap().text;
+        assert!(message.contains("next \"Water plants\""), "{message}");
+        assert_eq!(app.store.entries().count(), 3);
+
+        // A removed task comes back.
+        press(&mut app, KeyCode::Char('r'));
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!(app.store.entries().count(), 2);
+        press(&mut app, KeyCode::Char('U'));
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!(app.store.entries().count(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

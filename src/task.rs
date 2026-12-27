@@ -1,12 +1,13 @@
 //! Tasks, their priority and status, and editing them field by field.
 
 pub mod field;
+pub mod repeat;
 
 use std::cmp::Ordering;
 use std::fmt;
 use std::str::FromStr;
 
-use jiff::Timestamp;
+use jiff::{Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -16,6 +17,7 @@ use crate::utils::header::Header;
 use crate::utils::sanitize;
 
 pub use field::{Change, Choice, Editing, Field, Tone, Value};
+pub use repeat::Repeat;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Priority {
@@ -128,6 +130,11 @@ pub struct Task {
     #[serde(default)]
     pub due: Option<Timestamp>,
 
+    /// How the task repeats: finishing it creates the next one, which takes
+    /// this over. Not for subtasks, which repeat with their parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Repeat>,
+
     #[serde(default)]
     pub time_completed: Option<Timestamp>,
 
@@ -153,6 +160,7 @@ impl Task {
             priority: Priority::Low,
             status: Status::ToDo,
             due: None,
+            repeat: None,
             time_completed: None,
             mdpath: None,
             parent: None,
@@ -189,6 +197,7 @@ impl Task {
     /// Sets the field `key` from user input, cleaning and checking it
     /// first: text is sanitised, choices accept their usual spellings, and
     /// times accept everything [`due::parse`] does (`none` clears them).
+    /// Making a task without a due date repeat also sets its first one.
     ///
     /// Every editable field in [`Task::fields`] needs an arm here.
     pub fn set(&mut self, key: &str, input: &str) -> crate::Result<()> {
@@ -197,6 +206,18 @@ impl Task {
             "priority" => self.priority = input.parse()?,
             "status" => self.set_status(input.parse()?),
             "due" => self.due = due::parse(input)?,
+            "repeat" => {
+                let repeat = Repeat::parse(input)?;
+                if let Some(repeat) = &repeat {
+                    if self.parent.is_some() {
+                        return Err(Error::RepeatingSubtask);
+                    }
+                    if self.due.is_none() {
+                        self.due = Some(repeat.first(&Zoned::now())?);
+                    }
+                }
+                self.repeat = repeat;
+            }
             "ctx" => self.ctx = sanitize::lines(input, "context")?,
             _ => {
                 return Err(match self.fields().into_iter().find(|f| f.key == key) {
@@ -218,13 +239,16 @@ impl Task {
     }
 
     /// The fields named in `keys` whose value differs between `before` and
-    /// this task.
+    /// this task. `repeat` includes the due date, which it can set.
     pub fn changes_from(&self, before: &Task, keys: &[&str]) -> Vec<Change> {
         before
             .fields()
             .into_iter()
             .zip(self.fields())
-            .filter(|(old, new)| keys.contains(&old.key) && old.value != new.value)
+            .filter(|(old, _)| {
+                keys.contains(&old.key) || (old.key == "due" && keys.contains(&"repeat"))
+            })
+            .filter(|(old, new)| old.value != new.value)
             .map(|(old, new)| Change {
                 key: old.key,
                 label: old.label,
@@ -261,6 +285,10 @@ impl Task {
     /// tones and visibility differ.
     pub fn fields(&self) -> Vec<Field> {
         let open = !self.is_done();
+        let repeat = self.repeat.as_ref().map(ToString::to_string);
+        let repeat = Field::text("repeat", "Repeat", repeat.unwrap_or_default())
+            .listed(open && self.repeat.is_some())
+            .detailed(self.parent.is_none());
         let due_tone = if self.is_overdue(Timestamp::now()) {
             Tone::Danger
         } else {
@@ -281,6 +309,11 @@ impl Task {
                 .listed(open)
                 .toned(due_tone)
                 .editable(),
+            if self.parent.is_none() {
+                repeat.editable()
+            } else {
+                repeat
+            },
             Field::time("completed", "Completed", self.time_completed)
                 .listed(!open)
                 .detailed(!open),

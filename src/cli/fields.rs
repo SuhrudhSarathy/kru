@@ -54,7 +54,11 @@ fn help(field: &Field) -> String {
     match &field.value {
         Value::Choice { options, .. } => format!("{}: {}", field.label, options.join(", ")),
         Value::Time(_) => format!(
-            "{}: 2026-10-12, \"2026-10-12 17:00\", today, tomorrow, fri, 3d, 2h (none clears it)",
+            "{}: 2026-10-12, \"2026-10-12 17:00\", today, tomorrow, \"fri 5pm\", next week, 3d, 2h (none clears it)",
+            field.label
+        ),
+        Value::Text(_) if field.key == "repeat" => format!(
+            "{}: daily, weekdays, weekly, \"every mon, thu\", \"every 2 weeks\", monthly, yearly (none stops it)",
             field.label
         ),
         Value::Text(_) => field.label.to_string(),

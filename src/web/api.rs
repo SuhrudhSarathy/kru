@@ -8,8 +8,9 @@
 use std::collections::BTreeMap;
 
 use jiff::{Timestamp, Zoned};
+use kru::quick::Quick;
 use kru::task::{Editing, Field, Task, Tone, Value as FieldValue};
-use kru::utils::due;
+use kru::utils::due::{self, Snooze};
 use kru::{Entry, Error, Result, Store};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,8 +23,10 @@ use uuid::Uuid;
 pub enum Op {
     AddTask {
         bucket: Uuid,
+        /// As typed: a quick-add line (see [`kru::quick`]).
         description: String,
-        /// Other fields to set, as typed: `{"due": "today"}`.
+        /// Other fields to set, as typed: `{"due": "today"}`. What the line
+        /// says itself goes first.
         #[serde(default)]
         edits: BTreeMap<String, String>,
     },
@@ -36,6 +39,16 @@ pub enum Op {
     EditTasks {
         ids: Vec<Uuid>,
         edits: BTreeMap<String, String>,
+    },
+    SnoozeTasks {
+        ids: Vec<Uuid>,
+        /// To next Monday instead of tomorrow.
+        #[serde(default)]
+        next_week: bool,
+    },
+    /// Undoes this change, if it is still the last one.
+    Undo {
+        change: Uuid,
     },
     MoveTasks {
         ids: Vec<Uuid>,
@@ -89,19 +102,24 @@ fn change(store: &mut Store, op: Op) -> Result<String> {
             description,
             edits,
         } => {
-            let bucket = bucket_name(store, bucket)?;
-            let id = store.add_task(Some(&bucket), Task::new(description))?;
-            store.edit_task(id, &Vec::from_iter(edits))?;
-            format!("Added task to {bucket}")
+            let quick = store.quick(&description);
+            let bucket = match &quick.bucket {
+                Some(name) => name.clone(),
+                None => bucket_name(store, bucket)?,
+            };
+            let task = new_task(&quick, &edits)?;
+            store.add_task(Some(&bucket), task)?;
+            format!("Added task to {bucket}{}", also_set(&quick))
         }
         Op::AddSubtask {
             parent,
             description,
             edits,
         } => {
-            let id = store.add_subtask(parent, Task::new(description))?;
-            store.edit_task(id, &Vec::from_iter(edits))?;
-            format!("Added subtask to #{}", store.find(parent)?.num)
+            let quick = store.quick_subtask(&description);
+            store.add_subtask(parent, new_task(&quick, &edits)?)?;
+            let num = store.find(parent)?.num;
+            format!("Added subtask to #{num}{}", also_set(&quick))
         }
         Op::EditTasks { ids, edits } => {
             let edits = Vec::from_iter(edits);
@@ -109,7 +127,12 @@ fn change(store: &mut Store, op: Op) -> Result<String> {
             for id in &ids {
                 changes.extend(store.edit_task(*id, &edits)?);
             }
-            match (&ids[..], &changes[..]) {
+            let mut next = String::new();
+            for (_, id) in store.take_repeated() {
+                let due = store.find(id)?.task.due.map(due::format);
+                next.push_str(&format!("; next one due {}", due.unwrap_or_default()));
+            }
+            let message = match (&ids[..], &changes[..]) {
                 (_, []) => "Nothing changed".to_string(),
                 ([id], _) => {
                     let num = store.find(*id)?.num;
@@ -117,8 +140,28 @@ fn change(store: &mut Store, op: Op) -> Result<String> {
                     format!("#{num}: {}", changes.join("; "))
                 }
                 _ => format!("Updated {} tasks", ids.len()),
+            };
+            message + &next
+        }
+        Op::SnoozeTasks { ids, next_week } => {
+            let to = if next_week {
+                Snooze::NextWeek
+            } else {
+                Snooze::Tomorrow
+            };
+            for id in &ids {
+                store.snooze_task(*id, to)?;
+            }
+            match ids[..] {
+                [id] => {
+                    let entry = store.find(id)?;
+                    let due = entry.task.due.map(due::format).unwrap_or_default();
+                    format!("#{} is now due {due}", entry.num)
+                }
+                _ => format!("Snoozed {}", count(ids.len())),
             }
         }
+        Op::Undo { change } => format!("Undid: {}", store.undo(Some(change))?),
         Op::MoveTasks { ids, bucket } => {
             let bucket = bucket_name(store, bucket)?;
             for id in &ids {
@@ -150,6 +193,29 @@ fn change(store: &mut Store, op: Op) -> Result<String> {
             format!("Active bucket is now {name}")
         }
     })
+}
+
+/// The task from a quick-add line, with `edits` where it doesn't say.
+fn new_task(quick: &Quick, edits: &BTreeMap<String, String>) -> Result<Task> {
+    let mut task = quick.task()?;
+    for (key, input) in edits {
+        if key != "due" || task.due.is_none() {
+            task.set(key, input)?;
+        }
+    }
+    Ok(task)
+}
+
+/// What a quick-add line set, for the message about it.
+fn also_set(quick: &Quick) -> String {
+    let quick = Quick {
+        bucket: None,
+        ..quick.clone()
+    };
+    match quick.summary() {
+        summary if summary.is_empty() => summary,
+        summary => format!(" · {summary}"),
+    }
 }
 
 fn bucket_name(store: &Store, id: Uuid) -> Result<String> {
@@ -196,7 +262,10 @@ pub fn state(store: &Store) -> Value {
     let tasks = |entries: Vec<Entry>| -> Vec<Value> {
         entries.iter().map(|e| task(e, now, end_of_day)).collect()
     };
+    // Not a change in a private bucket that is locked here.
+    let undo = store.last_change().ok().flatten();
     json!({
+        "undo": undo.map(|change| json!({ "id": change.id, "summary": change.summary })),
         "buckets": buckets,
         "locked": store.locked_count(),
         "open": tasks(open),

@@ -103,12 +103,16 @@
 <tr><td><kbd>l</kbd> / <kbd>→</kbd></td><td>Focus the tasks pane</td></tr>
 <tr><td><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd></td><td>Cycle panes forward / back</td></tr>
 <tr><td><kbd>t</kbd></td><td>Toggle the <a href="#today-view">today view</a></td></tr>
-<tr><td><kbd>Shift+↓</kbd> / <kbd>Shift+↑</kbd> (or <kbd>J</kbd> / <kbd>K</kbd>)</td><td>Select several tasks: extend a range from the highlighted task. <kbd>space</kbd>, <kbd>p</kbd>, <kbd>m</kbd> and <kbd>r</kbd> then apply to all of them (asks first); <kbd>Esc</kbd> or plain movement clears it</td></tr>
+<tr><td><kbd>/</kbd></td><td><a href="#search">Search</a> every bucket</td></tr>
+<tr><td><kbd>U</kbd> / <kbd>Ctrl+Z</kbd></td><td><a href="tasks.html#undo">Undo</a> the last change (asks first)</td></tr>
+<tr><td><kbd>Shift+↓</kbd> / <kbd>Shift+↑</kbd> (or <kbd>J</kbd> / <kbd>K</kbd>)</td><td>Select several tasks: extend a range from the highlighted task. <kbd>space</kbd>, <kbd>p</kbd>, <kbd>m</kbd> and <kbd>r</kbd> then apply to all of them (asks first), and so do <kbd>z</kbd> and <kbd>Z</kbd> (without asking); <kbd>Esc</kbd> or plain movement clears it</td></tr>
 <tr><td><kbd>x</kbd></td><td>Expand the selected task to see all details (<kbd>j</kbd>/<kbd>k</kbd> then steps through tasks)</td></tr>
-<tr><td><kbd>Esc</kbd></td><td>Close the expanded view; otherwise ignored (invalid key)</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Close the expanded view, or end a search; otherwise ignored (invalid key)</td></tr>
 <tr><td><kbd>q</kbd> / <kbd>Ctrl+C</kbd></td><td>Quit (asks for confirmation; press <kbd>y</kbd>)</td></tr></table>
 <h2 id="today-view">Today view</h2>
 <p><kbd>t</kbd> switches the tasks pane to every open task that is due today or overdue, from all buckets (including <a href="private.html">private buckets</a> while they are unlocked), most overdue first, with a Bucket column. Task keys work as usual; <kbd>a</kbd> adds a task to the selected bucket, due today. Press <kbd>t</kbd> again, or move in the buckets pane, to go back to a bucket's tasks.</p>
+<h2 id="search">Search</h2>
+<p><kbd>/</kbd> searches the descriptions and context of all tasks, in every bucket that isn't locked. Results show as you type: open tasks above, done ones below. Every word has to match, in any order. <kbd>Enter</kbd> goes to the results, where the task keys work as usual, <kbd>/</kbd> changes the search and <kbd>Esc</kbd> ends it.</p>
 <h2 id="buckets-pane">Buckets pane</h2>
 <table><tr><th>Key</th><th>Action</th></tr>
 <tr><td><kbd>a</kbd></td><td>Add a bucket</td></tr>
@@ -119,13 +123,14 @@
 <tr><td><kbd>L</kbd></td><td>Lock all private buckets again</td></tr></table>
 <h2 id="tasks-and-done-panes">Tasks and Done panes</h2>
 <table><tr><th>Key</th><th>Action</th></tr>
-<tr><td><kbd>a</kbd></td><td>Add a task to the selected bucket</td></tr>
+<tr><td><kbd>a</kbd></td><td>Add a task to the selected bucket. End the line with <code>fri</code>, <code>high</code>, <code>every mon</code> or <code>#bucket</code> to set those too (<a href="tasks.html#quick-add">quick add</a>); the box shows what it understood</td></tr>
 <tr><td><kbd>A</kbd></td><td>Add a <a href="tasks.html#subtasks">subtask</a> to the task; on a subtask, another one next to it</td></tr>
 <tr><td><kbd>space</kbd></td><td>Toggle done / reopen</td></tr>
 <tr><td><kbd>e</kbd></td><td>Open the field editor for the task</td></tr>
 <tr><td><kbd>s</kbd></td><td>Edit status</td></tr>
 <tr><td><kbd>p</kbd></td><td>Cycle priority</td></tr>
 <tr><td><kbd>d</kbd></td><td>Edit due date (type <code>fri</code>, <code>3d</code>, …)</td></tr>
+<tr><td><kbd>z</kbd> / <kbd>Z</kbd></td><td><a href="tasks.html#snooze">Snooze</a> to tomorrow / next week, at once</td></tr>
 <tr><td><kbd>m</kbd></td><td>Move to another bucket (type its name)</td></tr>
 <tr><td><kbd>o</kbd></td><td>Open the task's markdown notes in your editor</td></tr>
 <tr><td><kbd>r</kbd> / <kbd>Del</kbd></td><td>Remove the task (asks first)</td></tr></table>
@@ -136,7 +141,7 @@
 <table><tr><th>Key</th><th>Action</th></tr>
 <tr><td><kbd>j</kbd>/<kbd>k</kbd></td><td>Previous / next field</td></tr>
 <tr><td><kbd>h</kbd>/<kbd>l</kbd> or <kbd>space</kbd></td><td>Change an option (priority, status)</td></tr>
-<tr><td><kbd>Enter</kbd></td><td>Type into a text field (description, context, due)</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>Type into a text field (description, context, due, repeat)</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>Finish</td></tr></table>
 <h3 id="typing-text">Typing text</h3>
 <table><tr><th>Key</th><th>Action</th></tr>

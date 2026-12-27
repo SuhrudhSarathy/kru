@@ -20,6 +20,7 @@ mod text;
 
 use kru::Store;
 use kru::store::NotesEdit;
+use kru::utils::due::Snooze;
 use uuid::Uuid;
 
 pub use confirm::Pending;
@@ -81,6 +82,8 @@ pub enum Action {
     CycleStatus,
     CyclePriority,
     EditDue,
+    /// Push the due date to tomorrow or next week.
+    Snooze(Snooze),
     MoveTask,
     /// Open the task's markdown file in the editor, creating it if needed.
     OpenMd,
@@ -92,6 +95,10 @@ pub enum Action {
     Lock,
     /// Switch the tasks pane between the selected bucket and the today view.
     ToggleToday,
+    /// Search the tasks of every bucket.
+    Search,
+    /// Undo the last change, after asking.
+    Undo,
     Input(char),
     /// Alt+Enter or Ctrl+J while typing: a line break, in text fields.
     Newline,
@@ -122,6 +129,9 @@ pub struct App {
     /// The tasks pane shows open tasks due today or earlier, from every
     /// (unlocked) bucket, instead of the selected bucket's.
     pub today: bool,
+    /// The task panes show only tasks matching this, from every (unlocked)
+    /// bucket.
+    pub search: Option<String>,
     pub mode: Mode,
     /// The task shown in the expanded view, if open.
     pub expanded: Option<Uuid>,
@@ -154,6 +164,7 @@ impl App {
             done_index: 0,
             anchor: None,
             today: false,
+            search: None,
             mode: Mode::Normal,
             expanded: None,
             open_file: None,

@@ -1,7 +1,9 @@
+use jiff::{Span, Zoned};
 use uuid::Uuid;
 
 use super::{Entry, Store};
 use crate::task::{Change, Status, Task};
+use crate::utils::due::{self, Snooze};
 use crate::utils::error::{Error, Result};
 use crate::utils::sanitize;
 
@@ -91,6 +93,9 @@ impl Store {
             return Err(Error::NestedSubtask(entry.task.description.clone()));
         }
         let bucket = entry.bucket.name.clone();
+        if task.repeat.is_some() {
+            return Err(Error::RepeatingSubtask);
+        }
         task.parent = Some(parent);
         let id = self.add_task(Some(&bucket), task)?;
         self.settle_status(id)?;
@@ -105,7 +110,8 @@ impl Store {
     /// (its edited time included).
     ///
     /// Finishing a task finishes its subtasks, and reopening a subtask
-    /// reopens its parent.
+    /// reopens its parent. Finishing a repeating task creates the next one
+    /// (see [`Store::take_repeated`]).
     pub fn edit_task<K, V>(&mut self, id: Uuid, edits: &[(K, V)]) -> Result<Vec<Change>>
     where
         K: AsRef<str>,
@@ -118,8 +124,109 @@ impl Store {
         }
         if changes.iter().any(|change| change.key == "status") {
             self.settle_status(id)?;
+            self.repeat_task(id)?;
         }
         Ok(changes)
+    }
+
+    /// Creates the task after a repeating one that was just finished: a copy
+    /// with its context, notes and subtasks, all to do again. The repeat
+    /// goes with it, so reopening the finished task doesn't make two series.
+    fn repeat_task(&mut self, id: Uuid) -> Result<()> {
+        let entry = self.find(id)?;
+        let Some(repeat) = entry.task.repeat.clone().filter(|_| entry.task.is_done()) else {
+            return Ok(());
+        };
+        let now = Zoned::now();
+        let (due, repeat) = repeat.next(entry.task.due, &now)?;
+        let day = |at: jiff::Timestamp| at.to_zoned(now.time_zone().clone()).date();
+        let from = entry.task.due.map_or(now.date(), day);
+        let later: Span = (day(due) - from).abs();
+
+        let bucket = entry.bucket.header.id;
+        let next = self.id_after(id);
+        let mut copies = vec![(id, next, None)];
+        for subtask in entry.subtasks() {
+            let subtask = subtask.header.id;
+            copies.push((subtask, self.id_after(subtask), Some(next)));
+        }
+        for (original, copy, parent) in copies {
+            let notes = self.read_notes(original)?;
+            let mut task = Task::new("");
+            task.header.id = copy;
+            {
+                let original = self.find(original)?.task;
+                task.description = original.description.clone();
+                task.ctx = original.ctx.clone();
+                task.priority = original.priority;
+                task.parent = parent;
+                // Subtasks stay as many days before or after the task.
+                task.due = match (parent, original.due) {
+                    (None, _) => Some(due),
+                    (Some(_), Some(at)) => at
+                        .to_zoned(now.time_zone().clone())
+                        .checked_add(later)
+                        .ok()
+                        .map(|at| at.timestamp()),
+                    (Some(_), None) => None,
+                };
+            }
+            if parent.is_none() {
+                task.repeat = Some(repeat.clone());
+            }
+            self.buckets
+                .get_mut(&bucket)
+                .ok_or(Error::TaskNotFound(original))?
+                .add(task);
+            self.tombstones.tasks.remove(&copy);
+            if let Some(text) = notes {
+                self.put_notes(copy, text)?;
+            }
+        }
+        self.task_mut(id)?.repeat = None;
+        self.repeated.push((id, next));
+        Ok(())
+    }
+
+    /// The id of the task that follows task `id`. Every device gets the same
+    /// one, so finishing a task on two of them before they sync creates one
+    /// next task, not two. It starts like `id`, so they are listed together.
+    fn id_after(&self, id: Uuid) -> Uuid {
+        let mut next = id;
+        loop {
+            let mut bytes = *Uuid::new_v5(&next, b"kru: next").as_bytes();
+            bytes[..6].copy_from_slice(&id.as_bytes()[..6]);
+            bytes[6] = (bytes[6] & 0x0f) | 0x70;
+            next = Uuid::from_bytes(bytes);
+            if self.find(next).is_err() {
+                return next;
+            }
+        }
+    }
+
+    /// The tasks created by finishing repeating ones since the last call,
+    /// as `(finished, next)`.
+    pub fn take_repeated(&mut self) -> Vec<(Uuid, Uuid)> {
+        std::mem::take(&mut self.repeated)
+    }
+
+    /// Pushes a task's due date to tomorrow or next week (see
+    /// [`due::snooze`]). A repeating task keeps its days: only this
+    /// occurrence moves.
+    pub fn snooze_task(&mut self, id: Uuid, to: Snooze) -> Result<Vec<Change>> {
+        let task = self.task_mut(id)?;
+        if task.is_done() {
+            return Err(Error::TaskDone(task.description.clone()));
+        }
+        let now = Zoned::now();
+        let before = task.clone();
+        if let (Some(repeat), Some(due)) = (&task.repeat, task.due) {
+            let day = due.to_zoned(now.time_zone().clone()).date();
+            task.repeat = Some(repeat.pinned(day));
+        }
+        task.due = Some(due::snooze(task.due, to, &now)?);
+        task.header = task.header.update_edited();
+        Ok(task.changes_from(&before, &["due"]))
     }
 
     /// Brings a task's subtasks and parent in line with its status: a done
@@ -299,6 +406,95 @@ mod tests {
         store.edit_task(paint, &[("status", "done")]).unwrap();
         store.add_subtask(paint, Task::new("clean up")).unwrap();
         assert!(!done(&store, paint));
+    }
+
+    #[test]
+    fn finishing_a_repeating_task_creates_the_next_one() {
+        let dir = TempDir::new();
+        let (mut store, [paint, buy, _, milk]) = with_subtasks(&dir);
+        let days = |n: i64| {
+            let day = Zoned::now().date().checked_add(Span::new().days(n));
+            format!("{} 17:00", day.unwrap())
+        };
+        let due = |text: &str| due::parse(text).unwrap();
+        store
+            .edit_task(paint, &[("due", days(2)), ("repeat", "weekly".into())])
+            .unwrap();
+        store
+            .edit_task(buy, &[("due", days(1)), ("status", "done".into())])
+            .unwrap();
+        store.write_notes(paint, "two coats").unwrap();
+        assert!(store.take_repeated().is_empty());
+        store.edit_task(paint, &[("status", "done")]).unwrap();
+
+        let [(done, next)] = store.take_repeated()[..] else {
+            panic!("one next task")
+        };
+        assert_eq!(done, paint);
+        let entry = store.find(next).unwrap();
+        assert_eq!(entry.task.due, due(&days(9)));
+        assert_eq!(entry.task.repeat, Some("weekly".parse().unwrap()));
+        assert_eq!(entry.progress(), (0, 2));
+        let first = entry.subtasks().find(|t| t.description == "buy").unwrap();
+        assert_eq!(first.due, due(&days(8)));
+        assert_eq!(
+            store.read_notes(next).unwrap().as_deref(),
+            Some("two coats")
+        );
+
+        // The finished one no longer repeats, so finishing it again is all.
+        assert_eq!(store.find(paint).unwrap().task.repeat, None);
+        store.edit_task(paint, &[("status", "todo")]).unwrap();
+        store.edit_task(paint, &[("status", "done")]).unwrap();
+        assert!(store.take_repeated().is_empty());
+
+        // Undoing takes the next one away again, with its subtasks.
+        store.save().unwrap();
+        store.edit_task(milk, &[("repeat", "daily")]).unwrap();
+        assert!(store.find(milk).unwrap().task.due.is_some());
+        store.save().unwrap();
+        let before = store.entries().count();
+        store.edit_task(milk, &[("status", "done")]).unwrap();
+        store.save().unwrap();
+        assert_eq!(store.entries().count(), before + 1);
+        store.undo(None).unwrap();
+        assert_eq!(store.entries().count(), before);
+        assert!(store.find(milk).unwrap().task.repeat.is_some());
+
+        assert!(matches!(
+            store.edit_task(first_subtask(&store, next), &[("repeat", "daily")]),
+            Err(Error::RepeatingSubtask)
+        ));
+    }
+
+    fn first_subtask(store: &Store, id: Uuid) -> Uuid {
+        let entry = store.find(id).unwrap();
+        entry.subtasks().next().unwrap().header.id
+    }
+
+    #[test]
+    fn snoozing_moves_only_this_occurrence() {
+        let dir = TempDir::new();
+        let (mut store, [_, _, _, milk]) = with_subtasks(&dir);
+        store
+            .edit_task(milk, &[("due", "today"), ("repeat", "weekly")])
+            .unwrap();
+        let changes = store.snooze_task(milk, Snooze::Tomorrow).unwrap();
+        assert_eq!(changes.len(), 1);
+        let task = store.find(milk).unwrap().task;
+        assert_eq!(task.due, due::parse("tomorrow").unwrap());
+        let next = task.repeat.as_ref().unwrap().next(task.due, &Zoned::now());
+        assert_eq!(Some(next.unwrap().0), due::parse("7d").unwrap().map(end));
+
+        store.edit_task(milk, &[("status", "done")]).unwrap();
+        let snoozed = store.snooze_task(milk, Snooze::NextWeek);
+        assert!(matches!(snoozed, Err(Error::TaskDone(_))));
+    }
+
+    /// The end of the day that `at` is on.
+    fn end(at: jiff::Timestamp) -> jiff::Timestamp {
+        let day = at.to_zoned(jiff::tz::TimeZone::system()).date();
+        due::parse(&day.to_string()).unwrap().unwrap()
     }
 
     #[test]

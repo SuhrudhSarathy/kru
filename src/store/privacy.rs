@@ -17,7 +17,7 @@ use crate::utils::error::{Error, Result};
 /// A private bucket unlocked in this session.
 #[derive(Debug)]
 pub(super) struct Unlocked {
-    key: Key,
+    pub(super) key: Key,
     /// The bucket as it was when last sealed.
     sealed_as: Bucket,
 }

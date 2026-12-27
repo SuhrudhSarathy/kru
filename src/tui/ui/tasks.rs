@@ -10,9 +10,9 @@ use kru::task::{Field, field};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Stylize;
-use std::ops::RangeInclusive;
 use ratatui::text::{Line, Text};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
+use std::ops::RangeInclusive;
 
 use super::style;
 use crate::theme;
@@ -69,9 +69,9 @@ pub(super) fn render_done(frame: &mut Frame, app: &App, area: Rect) {
     let focused = app.focus == Focus::Done;
     let tasks = app.done_tasks();
     let marked = focused.then(|| app.selection()).flatten();
-    let selected = marked
-        .as_ref()
-        .map_or(String::new(), |r| format!(" · {} selected", r.clone().count()));
+    let selected = marked.as_ref().map_or(String::new(), |r| {
+        format!(" · {} selected", r.clone().count())
+    });
     let block = Block::new()
         .borders(Borders::TOP)
         .title(format!(" Done · all buckets ({}){selected} ", tasks.len()))

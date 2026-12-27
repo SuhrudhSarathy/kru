@@ -23,6 +23,8 @@ use crate::utils::error::{Error, Result};
 pub struct NotesEdit {
     pub path: PathBuf,
     task: Uuid,
+    /// For notes in a file: what it held.
+    was: Option<String>,
     /// For private notes: the temporary folder holding the decrypted copy.
     scratch: Option<PathBuf>,
 }
@@ -50,6 +52,7 @@ impl Store {
         let relative = notes_path(id);
         let path = self.dir.join(&relative);
         let created = !path.exists();
+        self.touch_notes(id);
         if created {
             let heading = format!("# {}\n\n", self.find(id)?.task.description);
             write_file(&path, &heading)?;
@@ -67,6 +70,7 @@ impl Store {
         if !self.is_private(bucket) {
             let (path, _) = self.attach_md(id)?;
             return Ok(NotesEdit {
+                was: fs::read_to_string(&path).ok(),
                 path,
                 task: id,
                 scratch: None,
@@ -86,6 +90,7 @@ impl Store {
         Ok(NotesEdit {
             path,
             task: id,
+            was: None,
             scratch: Some(scratch),
         })
     }
@@ -96,6 +101,8 @@ impl Store {
     /// it), even if reading fails.
     pub fn end_notes(&mut self, edit: NotesEdit) -> Result<()> {
         let Some(scratch) = edit.scratch else {
+            // So that saving records what the editor changed.
+            self.touched_notes.entry(edit.task).or_insert(edit.was);
             return Ok(());
         };
         let text = fs::read_to_string(&edit.path).map_err(|source| Error::Io {
@@ -154,6 +161,7 @@ impl Store {
             bucket.set_notes(id, None);
             return Ok(text);
         }
+        self.touch_notes(id);
         let path = self.dir.join(notes_path(id));
         let text = fs::read_to_string(&path).ok();
         let _ = fs::remove_file(&path);
@@ -170,6 +178,7 @@ impl Store {
                 bucket.set_notes(id, Some(text));
             }
         } else {
+            self.touch_notes(id);
             write_file(&self.dir.join(notes_path(id)), &text)?;
         }
         self.mark_notes(id)
@@ -206,15 +215,16 @@ impl Store {
     /// Deletes the markdown file of a task that is being removed. Best
     /// effort: a file that can't be deleted doesn't stop the removal.
     /// (Private notes go with the bucket's copy of the task.)
-    pub(super) fn delete_md_of(&self, task: &Task) {
+    pub(super) fn delete_md_of(&mut self, task: &Task) {
         if let Some(path) = &task.mdpath {
+            self.touch_notes(task.header.id);
             let _ = fs::remove_file(self.dir.join(path));
         }
     }
 }
 
 /// Where a task's notes file lives, relative to the store directory.
-fn notes_path(task: Uuid) -> String {
+pub(super) fn notes_path(task: Uuid) -> String {
     format!("notes/{task}.md")
 }
 

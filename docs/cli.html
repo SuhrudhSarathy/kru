@@ -18,15 +18,20 @@
 <tr><td><code>-h</code>, <code>--help</code></td><td>Help</td></tr>
 <tr><td><code>-V</code>, <code>--version</code></td><td>Version</td></tr></table>
 <p><code>kru</code> with no command opens the <a href="tui.html">TUI</a> (with <code>--json</code> it is an error instead).</p>
+<h2 id="kru-add">kru add and kru undo</h2>
+<table><tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>add &lt;text&gt; [-b &lt;bucket&gt;]</code></td><td>Add a task from one line, like <code>"Pay rent fri high #home"</code> (<a href="tasks.html#quick-add">quick add</a>)</td></tr>
+<tr><td><code>undo</code></td><td><a href="tasks.html#undo">Undo</a> the last change; run it again to go further back</td></tr></table>
 <h2 id="kru-task">kru task</h2>
 <table><tr><th>Command</th><th>What it does</th></tr>
-<tr><td><code>task add</code></td><td>Add a task. <code>-d</code> required; <code>-b</code> bucket (default: active); plus <code>-c -p -s --due</code>. <code>--parent &lt;task&gt;</code> makes it a <a href="tasks.html#subtasks">subtask</a>, instead of <code>-b</code></td></tr>
+<tr><td><code>task add</code></td><td>Add a task. <code>-d</code> required; <code>-b</code> bucket (default: active); plus <code>-c -p -s --due -r</code>. <code>--parent &lt;task&gt;</code> makes it a <a href="tasks.html#subtasks">subtask</a>, instead of <code>-b</code></td></tr>
 <tr><td><code>task list</code> <i>(ls)</i></td><td>List tasks. Filters: <code>-b</code> bucket, <code>-s</code> status, <code>-p</code> priority, <code>-q</code> text, <code>--parent</code> subtasks of a task, <code>-a</code> include done</td></tr>
 <tr><td><code>task show &lt;task&gt;</code></td><td>Every detail of a task</td></tr>
-<tr><td><code>task mark &lt;task&gt;</code> <i>(edit)</i></td><td>Change fields with <code>-d -c -p -s --due</code>. All-or-nothing; setting an unchanged value is a no-op</td></tr>
+<tr><td><code>task mark &lt;task&gt;</code> <i>(edit)</i></td><td>Change fields with <code>-d -c -p -s --due -r</code>. All-or-nothing; setting an unchanged value is a no-op</td></tr>
 <tr><td><code>task ctx &lt;task&gt; [text]</code></td><td>Show context; <code>-a text</code> appends a line; <code>text</code> replaces (asks unless <code>-f</code>)</td></tr>
 <tr><td><code>task md &lt;task&gt;</code></td><td>Open the markdown notes in your editor (creating them). <code>--path</code> prints the path; <code>--remove</code> deletes (asks unless <code>-f</code>)</td></tr>
 <tr><td><code>task done &lt;task&gt;…</code></td><td>Mark one or more tasks done, with their subtasks</td></tr>
+<tr><td><code>task snooze &lt;task&gt;… [--next-week]</code></td><td>Push to tomorrow, or to next Monday (<a href="tasks.html#snooze">Snooze</a>)</td></tr>
 <tr><td><code>task move &lt;task&gt; -b &lt;bucket&gt;</code> <i>(mv)</i></td><td>Move to another bucket, with its subtasks</td></tr>
 <tr><td><code>task remove &lt;task&gt;…</code> <i>(rm)</i></td><td>Remove tasks, with their subtasks</td></tr></table>
 <h2 id="kru-bucket">kru bucket</h2>

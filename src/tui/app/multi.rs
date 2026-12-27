@@ -6,6 +6,7 @@
 
 use std::ops::RangeInclusive;
 
+use kru::utils::due::Snooze;
 use uuid::Uuid;
 
 use super::confirm::Op;
@@ -126,6 +127,18 @@ impl App {
                     format!("Set priority of {n} tasks to {next}?"),
                     Op::EditTasks { ids, edits },
                 );
+            }
+            // Like one task, without asking.
+            Action::Snooze(to) => {
+                for id in &ids {
+                    self.store.snooze_task(*id, to)?;
+                }
+                self.anchor = None;
+                let to = match to {
+                    Snooze::Tomorrow => "tomorrow",
+                    Snooze::NextWeek => "next week",
+                };
+                self.commit(format!("Snoozed {n} tasks to {to} (U to undo)"))?;
             }
             Action::MoveTask => self.prompt(Prompt::MoveTask, String::new()),
             Action::Remove => self.confirm(format!("Remove {n} tasks?"), Op::RemoveTasks { ids }),

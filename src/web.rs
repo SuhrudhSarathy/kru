@@ -313,7 +313,9 @@ async fn with_server(
 
 async fn get_state(State(server): State<Shared>, headers: HeaderMap) -> Response {
     with_server(server, move |server| {
-        server.signed_in(&headers, |server, unlocked| server.state(unlocked, None))
+        server.signed_in(&headers, |server, unlocked| {
+            server.state(unlocked, String::new(), None)
+        })
     })
     .await
 }
@@ -347,8 +349,8 @@ async fn post_action(
             Ok(reply(StatusCode::OK, json!({})))
         }
         _ => server.signed_in(&headers, |server, unlocked| {
-            let message = server.act(unlocked, &action, &body)?;
-            server.state(unlocked, Some(message))
+            let (message, change) = server.act(unlocked, &action, &body)?;
+            server.state(unlocked, message, change)
         }),
     })
     .await
@@ -421,16 +423,27 @@ impl Server {
         Ok(reply(StatusCode::OK, result?))
     }
 
-    /// Performs an action and returns a message for the user.
-    fn act(&mut self, unlocked: &mut Unlocked, action: &str, body: &[u8]) -> Result<String> {
-        match action {
+    /// Performs an action. Returns a message for the user, and the id of the
+    /// change it made, if that can be undone.
+    fn act(
+        &mut self,
+        unlocked: &mut Unlocked,
+        action: &str,
+        body: &[u8],
+    ) -> Result<(String, Option<Uuid>)> {
+        let mut change = None;
+        let message = match action {
             "do" => {
                 let op = parse(body)?;
                 let message = with_store(&self.dir, unlocked, |store| {
-                    api::apply(store, op).map_err(anyhow::Error::msg)
+                    let before = store.last_change_id();
+                    let message = api::apply(store, op).map_err(anyhow::Error::msg)?;
+                    // Ids grow, and undoing goes back to an earlier one.
+                    change = store.last_change_id().filter(|id| Some(*id) > before);
+                    Ok(message)
                 })?;
                 self.syncer.soon();
-                Ok(message)
+                message
             }
             "unlock" => {
                 let PasswordBody { password } = parse(body)?;
@@ -440,28 +453,35 @@ impl Server {
                 };
                 let opened = store.unlock(&password);
                 *unlocked = Some(store);
-                Ok(format!("Unlocked {} private bucket(s)", opened?))
+                format!("Unlocked {} private bucket(s)", opened?)
             }
             "lock" => {
                 *unlocked = None;
-                Ok("Locked private buckets".to_string())
+                "Locked private buckets".to_string()
             }
             "sync" => {
                 if !sync::is_set_up(&self.dir) {
                     bail!("Sync isn't set up: run `kru sync init <remote-url>` on the computer");
                 }
                 self.syncer.start();
-                Ok("Syncing…".to_string())
+                "Syncing…".to_string()
             }
             _ => bail!("unknown action"),
-        }
+        };
+        Ok((message, change))
     }
 
     /// The store as this session sees it, with a message about what was just
-    /// done.
-    fn state(&mut self, unlocked: &mut Unlocked, message: Option<String>) -> Result<Value> {
+    /// done (empty if nothing was), and the change that made.
+    fn state(
+        &mut self,
+        unlocked: &mut Unlocked,
+        message: String,
+        change: Option<Uuid>,
+    ) -> Result<Value> {
         let mut state = with_store(&self.dir, unlocked, |store| Ok(api::state(store)))?;
         state["message"] = json!(message);
+        state["change"] = json!(change);
         state["sync"] = json!({
             "set_up": sync::is_set_up(&self.dir),
             "running": self.syncer.running,
@@ -671,6 +691,51 @@ mod tests {
         let remove = json!({ "op": "remove_tasks", "ids": [id] });
         let (_, state) = client.post("/api/do", remove);
         assert_eq!(state["open"], json!([]));
+    }
+
+    #[test]
+    fn quick_add_snooze_repeat_and_undo() {
+        let mut client = Client::new();
+        client.sign_in();
+        let (_, state) = client.get("/api/state");
+        let bucket = state["buckets"][0]["id"].clone();
+        let field = |task: &Value, key: &str| -> String {
+            let fields = task["fields"].as_array().unwrap();
+            let field = fields.iter().find(|field| field["key"] == key).unwrap();
+            field["short"].as_str().unwrap().to_string()
+        };
+        // The due date typed beats the today view's.
+        let add = json!({ "op": "add_task", "bucket": bucket,
+                          "description": "Water plants daily tomorrow high #home",
+                          "edits": { "due": "today" } });
+        let (_, state) = client.post("/api/do", add);
+        let message = state["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("Added task to home · due "),
+            "{message}"
+        );
+        let task = &state["open"][0];
+        assert_eq!(task["description"], "Water plants");
+        assert_eq!(task["today"], false);
+        assert_eq!(field(task, "repeat"), "daily");
+        let (id, due) = (task["id"].clone(), field(task, "due"));
+
+        let snooze = json!({ "op": "snooze_tasks", "ids": [id] });
+        let (_, state) = client.post("/api/do", snooze);
+        assert_ne!(field(&state["open"][0], "due"), due);
+        assert_eq!(state["change"], state["undo"]["id"]);
+        let undo = json!({ "op": "undo", "change": state["change"] });
+        let (_, state) = client.post("/api/do", undo.clone());
+        assert_eq!(field(&state["open"][0], "due"), due);
+        assert_eq!(state["change"], Value::Null);
+        // Pressing it twice doesn't undo the change before it.
+        assert_eq!(client.post("/api/do", undo).0, StatusCode::BAD_REQUEST);
+
+        let done = json!({ "op": "edit_tasks", "ids": [id], "edits": { "status": "done" } });
+        let (_, state) = client.post("/api/do", done);
+        assert!(state["message"].as_str().unwrap().contains("next one due"));
+        assert_eq!(state["open"][0]["description"], "Water plants");
+        assert_eq!(state["done"][0]["id"], id);
     }
 
     #[test]

@@ -9,6 +9,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::migrate::{self, File};
+use super::undo::{self, Record};
 use super::{DONE_RETENTION, State, Store, TOMBSTONE_RETENTION, Tombstones};
 use crate::bucket::Bucket;
 use crate::privacy::Sealed;
@@ -29,17 +30,20 @@ impl Store {
         let mut store = Store {
             dir,
             buckets: snapshot.buckets.clone(),
+            base_active: state.active,
             state,
             tombstones: snapshot.tombstones.clone(),
             sealed: snapshot.sealed.clone(),
             unlocked: BTreeMap::new(),
             base: snapshot,
+            touched_notes: BTreeMap::new(),
+            repeated: Vec::new(),
         };
 
         let pruned = store.prune(DONE_RETENTION) > 0;
         let expired = store.tombstones.expire(TOMBSTONE_RETENTION);
         if pruned || expired {
-            store.save()?;
+            store.write(Record::Nothing)?;
         }
         Ok(store)
     }
@@ -52,8 +56,11 @@ impl Store {
         self.buckets = snapshot.buckets.clone();
         self.sealed = snapshot.sealed.clone();
         self.tombstones = snapshot.tombstones.clone();
+        self.base_active = state.active;
         self.state = state;
         self.base = snapshot;
+        self.touched_notes.clear();
+        self.repeated.clear();
         self.reopen_unlocked();
         Ok(())
     }
@@ -62,8 +69,16 @@ impl Store {
     /// another window) changed the files since this store was loaded, its
     /// changes are merged in first (see [`crate::sync::merge`]) and this
     /// store is updated to the merged result, so nobody's edits are lost.
+    ///
+    /// What changed can be undone with [`Store::undo`].
     pub fn save(&mut self) -> Result<()> {
+        self.write(Record::Step)
+    }
+
+    /// Saves, and does to the undo history what `history` says.
+    pub(super) fn write(&mut self, history: Record) -> Result<()> {
         self.reseal()?;
+        let step = self.step();
         let _lock = lock(&self.dir)?;
         let on_disk = load_snapshot(&self.dir)?;
         if on_disk != self.base {
@@ -79,6 +94,12 @@ impl Store {
         write_snapshot(&self.dir, &snapshot)?;
         write_json(&self.dir.join("state.json"), &self.state)?;
         self.base = snapshot;
+        self.base_active = self.state.active;
+        match (history, step) {
+            (Record::Step, Some(step)) => undo::record(&self.dir, None, Some(step))?,
+            (Record::Undone(id), _) => undo::record(&self.dir, Some(id), None)?,
+            (Record::Step, None) | (Record::Nothing, _) => {}
+        }
         Ok(())
     }
 

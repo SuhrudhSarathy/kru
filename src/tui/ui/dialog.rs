@@ -37,9 +37,20 @@ pub(super) fn render_input(frame: &mut Frame, app: &App, prompt: Prompt, buffer:
             _ => Line::from(line.as_str()),
         })
         .collect();
-    let block = Block::bordered()
+    let mut block = Block::bordered()
         .title(format!(" {} ", prompt_title(app, prompt)))
         .yellow();
+    let adds = matches!(prompt, Prompt::AddTask | Prompt::AddSubtask { .. });
+    if adds {
+        // What will be set, before it is saved.
+        let summary = app.quick_summary();
+        let hint = match (summary.is_empty(), prompt) {
+            (false, _) => summary,
+            (true, Prompt::AddTask) => "end with: fri · high · every mon · #bucket".to_string(),
+            (true, _) => "end with: fri · high".to_string(),
+        };
+        block = block.title_bottom(format!(" {hint} "));
+    }
     frame.render_widget(Paragraph::new(text).block(block), area);
 
     frame.set_cursor_position((
@@ -95,6 +106,7 @@ fn prompt_title(app: &App, prompt: Prompt) -> String {
             let names: Vec<_> = app.store.buckets().map(|b| b.name.as_str()).collect();
             format!("Move to bucket ({})", names.join(", "))
         }
+        Prompt::Search => "Search".to_string(),
         Prompt::Unlock => "Password for private buckets".to_string(),
     }
 }

@@ -3,6 +3,7 @@
 //! Returns `None` for keys that are deliberately ignored (Enter outside of
 //! text input) and [`Action::InvalidKey`] for keys with no meaning.
 
+use kru::utils::due::Snooze;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::app::{Action, Mode, Motion};
@@ -16,6 +17,7 @@ pub fn action_for(key: KeyEvent, mode: &Mode) -> Option<Action> {
     let shift = key.modifiers.contains(KeyModifiers::SHIFT);
     let action = match mode {
         Mode::Normal => match key.code {
+            KeyCode::Char('z') if key.modifiers.contains(KeyModifiers::CONTROL) => Action::Undo,
             KeyCode::Enter => return None,
             KeyCode::Char('q') => Action::Quit,
             KeyCode::Esc => Action::Back,
@@ -39,12 +41,16 @@ pub fn action_for(key: KeyEvent, mode: &Mode) -> Option<Action> {
             KeyCode::Char('s') => Action::CycleStatus,
             KeyCode::Char('p') => Action::CyclePriority,
             KeyCode::Char('d') => Action::EditDue,
+            KeyCode::Char('z') => Action::Snooze(Snooze::Tomorrow),
+            KeyCode::Char('Z') => Action::Snooze(Snooze::NextWeek),
             KeyCode::Char('m') => Action::MoveTask,
             KeyCode::Char('o') => Action::OpenMd,
             KeyCode::Char('S') => Action::Sync,
             KeyCode::Char('P') => Action::Unlock,
             KeyCode::Char('L') => Action::Lock,
             KeyCode::Char('t') => Action::ToggleToday,
+            KeyCode::Char('/') => Action::Search,
+            KeyCode::Char('U') => Action::Undo,
             _ => invalid(key),
         },
         Mode::Input { .. } => typing(key),

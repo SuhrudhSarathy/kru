@@ -359,7 +359,8 @@ fn one_sided(
 }
 
 /// Merges an entity changed on both sides, field by field. The header
-/// keeps the later edit time.
+/// keeps the later edit time, and the earlier creation time: both devices
+/// create the same next task when both finish a repeating one.
 fn merge_fields(
     kind: Kind,
     id: Uuid,
@@ -431,6 +432,12 @@ fn merge_fields(
     let mut header = ours["header"].clone();
     if theirs_at > ours_at {
         header["time_last_edited"] = theirs["header"]["time_last_edited"].clone();
+    }
+    let created = |side: &Map<String, Value>| -> Option<Timestamp> {
+        side["header"]["time_created"].as_str()?.parse().ok()
+    };
+    if created(theirs) < created(ours) {
+        header["time_created"] = theirs["header"]["time_created"].clone();
     }
     let mut result = Map::new();
     result.insert("header".into(), header);

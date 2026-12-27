@@ -33,6 +33,7 @@ pub(super) fn render_open(frame: &mut Frame, app: &App, area: Rect) {
     let focused = app.focus == Focus::Tasks;
     let tasks = app.open_tasks();
     let title = match app.selected_bucket() {
+        _ if app.search.is_some() => format!("Found · all buckets ({})", tasks.len()),
         _ if app.today => format!("Due today · all buckets ({})", tasks.len()),
         Some(bucket) => format!("Tasks in {}", bucket.name),
         None => "Tasks".to_string(),
@@ -45,7 +46,9 @@ pub(super) fn render_open(frame: &mut Frame, app: &App, area: Rect) {
     let block = style::pane(&title, focused);
 
     if tasks.is_empty() {
-        let text = if app.today {
+        let text = if app.search.is_some() {
+            "No open task matches."
+        } else if app.today {
             "Nothing due today or overdue. Press t to go back to the bucket."
         } else if app.selected_bucket().is_some() {
             "No open tasks. Press a to add one."
@@ -57,9 +60,15 @@ pub(super) fn render_open(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     let width = block.inner(area).width;
-    let table = task_table(&tasks, app.today, false, width, marked)
-        .block(block)
-        .row_highlight_style(style::highlight(focused));
+    let table = task_table(
+        &tasks,
+        app.today || app.search.is_some(),
+        false,
+        width,
+        marked,
+    )
+    .block(block)
+    .row_highlight_style(style::highlight(focused));
     let mut state = TableState::default().with_selected(Some(app.task_index));
     frame.render_stateful_widget(table, area, &mut state);
 }
@@ -72,13 +81,17 @@ pub(super) fn render_done(frame: &mut Frame, app: &App, area: Rect) {
     let selected = marked.as_ref().map_or(String::new(), |r| {
         format!(" · {} selected", r.clone().count())
     });
+    let (title, empty) = match app.search {
+        Some(_) => ("Found in done", "No done task matches."),
+        None => ("Done · all buckets", "Nothing done yet."),
+    };
     let block = Block::new()
         .borders(Borders::TOP)
-        .title(format!(" Done · all buckets ({}){selected} ", tasks.len()))
+        .title(format!(" {title} ({}){selected} ", tasks.len()))
         .border_style(style::border(focused));
 
     if tasks.is_empty() {
-        let hint = Paragraph::new("Nothing done yet.").dark_gray().block(block);
+        let hint = Paragraph::new(empty).dark_gray().block(block);
         frame.render_widget(hint, area);
         return;
     }

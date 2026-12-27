@@ -17,17 +17,63 @@
 <tr><td>ctx</td><td><code>-c</code>, <code>--ctx</code></td><td>Extra context; may span lines; up to 10,000 characters</td></tr>
 <tr><td>priority</td><td><code>-p</code>, <code>--priority</code></td><td><code>low</code>, <code>medium</code>, <code>high</code> (also <code>l</code>, <code>m</code>/<code>med</code>, <code>h</code>)</td></tr>
 <tr><td>status</td><td><code>-s</code>, <code>--status</code></td><td><code>todo</code>, <code>in-progress</code>, <code>done</code> (also <code>doing</code>, <code>wip</code>)</td></tr>
-<tr><td>due</td><td><code>--due</code></td><td>See below; <code>none</code> clears it</td></tr></table>
+<tr><td>due</td><td><code>--due</code></td><td>See below; <code>none</code> clears it</td></tr>
+<tr><td>repeat</td><td><code>-r</code>, <code>--repeat</code></td><td>See <a href="#repeating-tasks">Repeating tasks</a>; <code>none</code> stops it</td></tr></table>
+<h2 id="quick-add">Quick add</h2>
+<p>Type a task and its fields as one line, in the <a href="tui.html">TUI</a> with <kbd>a</kbd>, in the <a href="web.html">browser</a> with <b>+ add</b>, or in a shell:</p>
+<pre><code>kru add "Pay rent fri high #home"
+kru add "Water plants every mon, thu"
+kru add "Call mum tomorrow 5pm"</code></pre>
+<p>The end of the line can set these, in any order. The rest is the description.</p>
+<table><tr><th>Field</th><th>Words</th></tr>
+<tr><td>due</td><td><code>today</code>, <code>fri</code>, <code>tomorrow 5pm</code>, <code>by next week</code>, <code>2026-10-12</code>, <code>3d</code>, <code>in 2 hours</code></td></tr>
+<tr><td>priority</td><td><code>high</code>, <code>medium</code>, <code>low</code></td></tr>
+<tr><td>repeat</td><td><code>daily</code>, <code>weekdays</code>, <code>every mon</code>, <code>every 2 weeks</code>, <code>monthly</code></td></tr>
+<tr><td>bucket</td><td><code>#home</code>, for a bucket that exists; type <code>-</code> for a space in its name</td></tr></table>
+<p>Words elsewhere in the line are left alone, and so is a <code>#tag</code> that isn't a bucket. To end a description with one of these words, put a <code>\</code> before it: <code>Turn the volume \low</code>. In a shell, use quotes, since many drop everything after a bare <code>#</code>.</p>
 <p>Kru also records <code>created</code>, <code>edited</code> and <code>completed</code> times, a stable <code>id</code>, and an optional notes file. Values are case-insensitive. Input is tidied: control characters are dropped and runs of spaces collapse.</p>
 <h2 id="due-dates">Due dates</h2>
 <p>All parsed in your local time zone. A date without a time means the <b>end of that day</b>.</p>
 <table><tr><th>You type</th><th>Meaning</th></tr>
 <tr><td><code>today</code>, <code>tomorrow</code></td><td>End of that day</td></tr>
 <tr><td><code>mon</code> … <code>sunday</code></td><td>End of the next such weekday</td></tr>
+<tr><td><code>next week</code></td><td>End of next Monday</td></tr>
 <tr><td><code>2026-10-12</code></td><td>End of that date</td></tr>
+<tr><td><code>"fri 17:00"</code>, <code>"tomorrow 9am"</code></td><td>That day, at that time</td></tr>
 <tr><td><code>"2026-10-12 17:00"</code></td><td>That exact time</td></tr>
 <tr><td><code>3d</code>, <code>+2h</code>, <code>1w</code>, <code>2 days</code></td><td>Now plus that span</td></tr>
 <tr><td><code>none</code>, <code>clear</code>, <code>-</code></td><td>No due date</td></tr></table>
+<h2 id="snooze">Snooze</h2>
+<p>Snoozing pushes a task to tomorrow, or to next Monday, and keeps its time of day. A task due later than today moves on from its due date, so snoozing never brings it closer.</p>
+<ul><li><b>TUI:</b> <kbd>z</kbd> for tomorrow, <kbd>Z</kbd> for next week.</li>
+<li><b>Browser:</b> <b>→</b> next to a task in the today view, or the buttons in an open task.</li>
+<li><b>CLI:</b> <code>kru task snooze 3</code>, or <code>kru task snooze 3 --next-week</code>.</li></ul>
+<h2 id="repeating-tasks">Repeating tasks</h2>
+<p>Give a task a repeat, and finishing it creates the next one, with the same context, notes and subtasks to do again.</p>
+<pre><code>kru task mark 3 --repeat "every mon"
+kru add "Pay rent monthly on the 1st"</code></pre>
+<table><tr><th>You type</th><th>Meaning</th></tr>
+<tr><td><code>daily</code>, <code>weekly</code>, <code>monthly</code>, <code>yearly</code></td><td>Counted from the due date</td></tr>
+<tr><td><code>weekdays</code></td><td>Monday to Friday</td></tr>
+<tr><td><code>every mon, thu</code></td><td>On those days</td></tr>
+<tr><td><code>every 3 days</code>, <code>every 2 weeks on fri</code></td><td>Further apart</td></tr>
+<tr><td><code>monthly on the 31st</code></td><td>That day, or the last one of a shorter month</td></tr>
+<tr><td><code>yearly on 1 mar</code></td><td>That date</td></tr></table>
+<ul><li>A repeating task without a due date gets the first day that fits.</li>
+<li>If you are late, occurrences before today are skipped.</li>
+<li>Snoozing moves only the current one. Changing the due date moves the ones after it too, unless the repeat names a day.</li>
+<li>The finished task keeps no repeat, so reopening it doesn't start a second series. If you finished it by mistake, <a href="#undo">undo</a> that instead: it also takes the next one away.</li>
+<li>A subtask can't repeat on its own; it repeats with its task.</li></ul>
+<div class="note"><p>As with subtasks, versions of kru without repeating tasks can't open a store that has some. Upgrade kru on every device you <a href="sync.html">sync</a> first.</p></div>
+<h2 id="undo">Undo</h2>
+<p>Undo reverses the last change to tasks, notes or buckets, removals included. Doing it again goes one change further back.</p>
+<ul><li><b>TUI:</b> <kbd>U</kbd> or <kbd>Ctrl+Z</kbd>, which says what it will undo and asks.</li>
+<li><b>Browser:</b> <b>Undo</b> next to the message after a change, or under Buckets.</li>
+<li><b>CLI:</b> <code>kru undo</code>.</li></ul>
+<ul><li>The last 20 changes are kept, for 7 days, on the device that made them. All of kru on that device shares them.</li>
+<li>If a task was changed again since, say by a sync, the older change isn't undone.</li>
+<li>Undoing can't itself be undone.</li>
+<li>A change in a <a href="private.html">private bucket</a> can be undone while it is unlocked. Making a bucket private, or moving a task into a private one, clears the history, so that nothing readable is left behind.</li></ul>
 <h2 id="ordering">Ordering</h2>
 <p>Lists are ordered most urgent first: open before done, then earliest due date (no due date last), then higher priority.</p>
 <h2 id="identifying-a-task">Identifying a task</h2>

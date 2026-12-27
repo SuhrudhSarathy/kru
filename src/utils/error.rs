@@ -59,6 +59,29 @@ pub enum Error {
     )]
     InvalidDue(String),
 
+    #[error(
+        "invalid repeat `{0}` (try daily, weekdays, weekly, \"every mon, thu\", \"every 2 weeks\", monthly, yearly or none)"
+    )]
+    InvalidRepeat(String),
+
+    #[error("a subtask can't repeat on its own; make the task it belongs to repeat")]
+    RepeatingSubtask,
+
+    #[error("\"{0}\" is done; reopen it first")]
+    TaskDone(String),
+
+    #[error("nothing to undo")]
+    NothingToUndo,
+
+    #[error("the last change was in a private bucket that is locked; unlock it first")]
+    UndoLocked,
+
+    #[error("something else was changed since, so nothing was undone")]
+    UndoOutdated,
+
+    #[error("\"{0}\" was changed since, so the last change can't be undone any more")]
+    ChangedSince(String),
+
     #[error("could not determine a cache directory")]
     NoCacheDir,
 

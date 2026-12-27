@@ -35,6 +35,7 @@ const STEPS: &[Step] = &[
     add_task_mdpath,
     allow_private_buckets,
     allow_subtasks,
+    allow_repeats,
 ];
 
 /// The format this kru reads and writes. Files without a version (written
@@ -44,7 +45,7 @@ pub(super) const VERSION: u64 = STEPS.len() as u64;
 /// The newest format that every file uses. Files are written at this
 /// version, not [`VERSION`], unless they hold something newer, so an older
 /// kru can still read them (and sync with this device) until a private
-/// bucket or a subtask is actually created. Raise it when a new step changes
+/// bucket, a subtask or a repeating task is actually created. Raise it when a new step changes
 /// every file.
 pub(super) const PLAIN_VERSION: u64 = 2;
 
@@ -53,6 +54,9 @@ const PRIVATE_VERSION: u64 = 3;
 
 /// The format that brought subtasks.
 const SUBTASKS_VERSION: u64 = 4;
+
+/// The format that brought repeating tasks.
+const REPEATS_VERSION: u64 = 5;
 
 /// The version a file's JSON says it is.
 pub(super) fn version(file: &Value) -> u64 {
@@ -73,7 +77,9 @@ pub(super) fn upgrade(kind: File, file: &mut Value, from: u64) -> bool {
 /// [`PLAIN_VERSION`]) and the kru version that wrote it. The two keys come first so they are easy to spot
 /// in the file.
 pub(super) fn stamp(value: Value) -> Value {
-    let version = if holds_subtasks(&value) {
+    let version = if holds(&value, "repeats", "repeat") {
+        REPEATS_VERSION
+    } else if holds(&value, "subtasks", "parent") {
         SUBTASKS_VERSION
     } else if value.get("sealed").is_some() {
         PRIVATE_VERSION
@@ -89,13 +95,14 @@ pub(super) fn stamp(value: Value) -> Value {
     Value::Object(stamped)
 }
 
-/// Whether a file is a bucket with subtasks; private ones say so.
-fn holds_subtasks(file: &Value) -> bool {
-    file.get("subtasks").and_then(Value::as_bool) == Some(true)
+/// Whether a file is a bucket with a task that has `field`; private ones say
+/// so in `sign`.
+fn holds(file: &Value, sign: &str, field: &str) -> bool {
+    file.get(sign).and_then(Value::as_bool) == Some(true)
         || file
             .get("tasks")
             .and_then(Value::as_object)
-            .is_some_and(|tasks| tasks.values().any(|task| task.get("parent").is_some()))
+            .is_some_and(|tasks| tasks.values().any(|task| task.get(field).is_some()))
 }
 
 // --- Steps --------------------------------------------------------------
@@ -138,6 +145,10 @@ fn allow_private_buckets(_kind: File, _file: &mut Value) {}
 /// dropping it.
 fn allow_subtasks(_kind: File, _file: &mut Value) {}
 
+/// 4 → 5: tasks may `repeat`. Nothing to change in existing files, as for
+/// subtasks.
+fn allow_repeats(_kind: File, _file: &mut Value) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +187,10 @@ mod tests {
         assert_eq!(version(&stamp(json!({ "tasks": tasks }))), SUBTASKS_VERSION);
         let private = stamp(json!({ "header": {}, "sealed": {}, "subtasks": true }));
         assert_eq!(version(&private), SUBTASKS_VERSION);
-        assert_eq!(SUBTASKS_VERSION, VERSION);
+        let tasks = json!({ "a": { "parent": "b" }, "b": { "repeat": "daily" } });
+        assert_eq!(version(&stamp(json!({ "tasks": tasks }))), REPEATS_VERSION);
+        let private = stamp(json!({ "header": {}, "sealed": {}, "repeats": true }));
+        assert_eq!(version(&private), REPEATS_VERSION);
+        assert_eq!(REPEATS_VERSION, VERSION);
     }
 }

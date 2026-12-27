@@ -12,7 +12,12 @@
 <main><h1>Changelog</h1>
 <p class="lead">Release notes. Binaries for each release are on the <a href="https://github.com/SuhrudhSarathy/kru/releases">releases page</a>.</p>
 <h2 id="unreleased">Unreleased</h2>
-<ul><li><b>Subtasks:</b> break a task into subtasks, one level deep, in the CLI (<code>task add --parent</code>), the TUI (<kbd>A</kbd>) and the browser. Once a store has some, older versions of kru refuse to open it, so upgrade every synced device first. See <a href="tasks.html#subtasks">Subtasks</a>.</li>
+<ul><li><b>Repeating tasks:</b> <code>--repeat "every mon"</code> creates the next task when you finish one. Like subtasks, they need every synced device upgraded first. See <a href="tasks.html#repeating-tasks">Repeating tasks</a>.</li>
+<li><b>Undo:</b> <code>kru undo</code>, <kbd>U</kbd> in the TUI, and a button in the browser reverse the last changes, removed tasks included.</li>
+<li><b>Quick add:</b> <code>kru add "Pay rent fri high #home"</code>, and the same in the TUI's and the browser's add box.</li>
+<li><b>Search</b> in the TUI (<kbd>/</kbd>) and the browser looks through every bucket.</li>
+<li><b>Snooze:</b> <kbd>z</kbd> pushes a task to tomorrow and <kbd>Z</kbd> to next week. Due dates also accept <code>next week</code> and <code>fri 5pm</code>.</li>
+<li><b>Subtasks:</b> break a task into subtasks, one level deep, in the CLI (<code>task add --parent</code>), the TUI (<kbd>A</kbd>) and the browser. Once a store has some, older versions of kru refuse to open it, so upgrade every synced device first. See <a href="tasks.html#subtasks">Subtasks</a>.</li>
 <li><b>kru on your phone:</b> <code>kru serve</code> puts kru in a browser, for phones and tablets over Tailscale, behind a password. See <a href="web.html">Phone &amp; browser</a>.</li>
 <li><b>Today view</b> in the TUI: <kbd>t</kbd> lists open tasks due today or overdue from every bucket, including unlocked private ones.</li></ul>
 <h2 id="0-3-0">0.3.0</h2>

@@ -6,6 +6,7 @@ use clap_complete::ArgValueCompleter;
 use kru::Store;
 use kru::config::Config;
 use kru::task::{Priority, Status, Task};
+use kru::utils::due::{self, Snooze};
 use uuid::Uuid;
 
 use super::{FieldInput, complete, json, output};
@@ -81,6 +82,17 @@ pub enum TaskCommand {
     Done {
         #[arg(required = true, help = TASKS_HELP, add = ArgValueCompleter::new(complete::open_tasks))]
         tasks: Vec<String>,
+    },
+
+    /// Push one or more tasks to tomorrow, or to next Monday with --next-week.
+    /// A task due later than today moves on from its due date
+    Snooze {
+        #[arg(required = true, help = TASKS_HELP, add = ArgValueCompleter::new(complete::open_tasks))]
+        tasks: Vec<String>,
+
+        /// Push to next Monday instead of tomorrow
+        #[arg(short = 'w', long)]
+        next_week: bool,
     },
 
     /// Move a task to another bucket, with its subtasks. A subtask moved on
@@ -192,12 +204,17 @@ pub fn run(
             }
             let id = store.resolve(&task)?;
             let changes = store.edit_task(id, fields)?;
-            let num = store.find(id)?.num;
+            let next = store.take_repeated();
             store.save()?;
+            let num = store.find(id)?.num;
             if as_json {
                 let changes: Vec<_> = changes.iter().map(json::change).collect();
                 let task = json::entry(&store.find(id)?);
-                json::print(serde_json::json!({ "task": task, "changes": changes }));
+                let mut result = serde_json::json!({ "task": task, "changes": changes });
+                if let Some((_, next)) = next.first() {
+                    result["next"] = json::entry(&store.find(*next)?);
+                }
+                json::print(result);
                 return Ok(());
             }
             if changes.is_empty() {
@@ -206,6 +223,7 @@ pub fn run(
             for change in changes {
                 println!("#{num} {change}");
             }
+            print_next(store, &next)?;
         }
 
         TaskCommand::Ctx {
@@ -334,16 +352,50 @@ pub fn run(
             for (_, id) in &asked {
                 store.edit_task(*id, &[("status", "done")])?;
             }
+            let next = store.take_repeated();
             store.save()?;
             let done: Vec<_> = affected
                 .iter()
                 .map(|(_, id)| store.find(*id))
                 .collect::<kru::Result<_>>()?;
             if as_json {
-                json::print(json::entries(&done));
+                let mut tasks = json::entries(&done);
+                for (task, entry) in tasks.as_array_mut().into_iter().flatten().zip(&done) {
+                    let next = next.iter().find(|(id, _)| *id == entry.task.header.id);
+                    if let Some((_, next)) = next {
+                        task["next"] = json::entry(&store.find(*next)?);
+                    }
+                }
+                json::print(tasks);
             } else {
                 for entry in done {
                     println!("Done #{} {}", entry.num, entry.task.description);
+                }
+                print_next(store, &next)?;
+            }
+        }
+
+        TaskCommand::Snooze { tasks, next_week } => {
+            let to = if next_week {
+                Snooze::NextWeek
+            } else {
+                Snooze::Tomorrow
+            };
+            let asked = resolve(store, &tasks)?;
+            for (_, id) in &asked {
+                store.snooze_task(*id, to)?;
+            }
+            store.save()?;
+            let snoozed: Vec<_> = asked
+                .iter()
+                .map(|(_, id)| store.find(*id))
+                .collect::<kru::Result<_>>()?;
+            if as_json {
+                json::print(json::entries(&snoozed));
+            } else {
+                for entry in snoozed {
+                    let due = entry.task.due.map(due::format).unwrap_or_default();
+                    println!("#{} {} is now due {due}", entry.num, entry.task.description);
                 }
             }
         }
@@ -388,6 +440,19 @@ pub fn run(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Says when the tasks after finished repeating ones are due.
+fn print_next(store: &Store, next: &[(Uuid, Uuid)]) -> Result<()> {
+    for (_, id) in next {
+        let entry = store.find(*id)?;
+        let due = entry.task.due.map(due::format).unwrap_or_default();
+        println!(
+            "Next #{} {} is due {due}",
+            entry.num, entry.task.description
+        );
     }
     Ok(())
 }

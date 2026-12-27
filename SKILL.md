@@ -64,6 +64,7 @@ versions, so ignore keys you don't know.
   "priority": "high",
   "status": "todo",
   "due": "2026-10-12T11:30:00Z",
+  "repeat": "monthly",
   "completed": null,
   "created": "2026-10-10T12:49:45.711884Z",
   "edited": "2026-10-10T12:49:45.711884Z",
@@ -82,6 +83,7 @@ versions, so ignore keys you don't know.
 | `priority` | `"low"` \| `"medium"` \| `"high"` | |
 | `status` | `"todo"` \| `"in-progress"` \| `"done"` | |
 | `due` | RFC 3339 UTC string or `null` | |
+| `repeat` | string | How it repeats, e.g. `every mon, thu`; `""` if it doesn't |
 | `completed` | RFC 3339 UTC string or `null` | Set when marked done |
 | `created`, `edited` | RFC 3339 UTC string | |
 | `mdpath` | string | Attached markdown file, relative to the store directory; `""` if none. `task md --json` gives the absolute path |
@@ -115,14 +117,17 @@ versions, so ignore keys you don't know.
 | `kru task list [filters] --json` | array of tasks (`[]` if none) |
 | `kru task show <task> --json` | task |
 | `kru task add -d <text> [field flags] [-b <bucket>] --json` | the new task |
+| `kru add "<text>" [-b <bucket>] --json` | the new task; reads fields from the end of the text (`Pay rent fri high #home`). For people: prefer `task add`, which never guesses |
 | `kru task add --parent <task> -d <text> [field flags] --json` | the new subtask, in the parent's bucket |
-| `kru task mark <task> <field flags> --json` | `{"task": task, "changes": [change, …]}` |
+| `kru task mark <task> <field flags> --json` | `{"task": task, "changes": [change, …]}`; also `"next": task` if that finished a repeating task |
 | `kru task ctx <task> --json` | task (read its `ctx`) |
 | `kru task ctx <task> -a <text> --json` | `{"task": task, "changes": [change, …]}`; adds `text` as a new line |
 | `kru task ctx <task> <text> --force --json` | same; replaces the whole context (`""` clears it) |
 | `kru task md <task> --json` | `{"task": task, "path": "/abs/…/notes/<id>.md", "created": bool}`; attaches the file if needed |
 | `kru task md <task> --remove --force --json` | `{"task": task, "removed": "/abs/…"}`; deletes the file |
-| `kru task done <task>… --json` | array of the tasks now done, their subtasks included |
+| `kru task done <task>… --json` | array of the tasks now done, their subtasks included; a repeating one also has `"next"`, the task created after it |
+| `kru task snooze <task>… [--next-week] --json` | array of the tasks, now due tomorrow or next Monday |
+| `kru undo --json` | `{"undone": "removed \"Buy milk\""}`; reverses the last change made on this device, whoever made it |
 | `kru task move <task> -b <bucket> --json` | the task, with its new `num` |
 | `kru task remove <task>… --json` | array of the removed tasks as they were, their subtasks included |
 | `kru bucket list --json` | array of buckets |
@@ -150,7 +155,8 @@ Aliases: `task ls`, `task edit` (= `mark`), `task mv`, `task rm`,
 | `-c`, `--ctx` | text, may contain newlines; replaces the context |
 | `-p`, `--priority` | `low`, `medium`, `high` (also `l`, `m`/`med`, `h`) |
 | `-s`, `--status` | `todo`, `in-progress`, `done` (also `doing`, `wip`) |
-| `--due` | `2026-10-12`, `"2026-10-12 17:00"`, `today`, `tomorrow`, `fri`/`friday`, `3d`, `2h`, `1w`, or `none` to clear |
+| `-r`, `--repeat` | `daily`, `weekdays`, `weekly`, `"every mon, thu"`, `"every 2 weeks"`, `monthly`, `"monthly on the 31st"`, `yearly`, or `none` to stop |
+| `--due` | `2026-10-12`, `"2026-10-12 17:00"`, `today`, `tomorrow`, `"fri 5pm"`, `"next week"`, `fri`/`friday`, `3d`, `2h`, `1w`, or `none` to clear |
 
 Values are case-insensitive. Dates are read in the user's local time zone;
 a date without a time means the end of that day. `kru task <add|mark> --help`
@@ -195,6 +201,14 @@ date (no due date last), then higher priority.
   subtask itself. Finishing, moving or removing a task does the same to its
   subtasks. Reopening a subtask, or adding one to a done task, reopens the
   task. Finishing every subtask doesn't finish the task.
+- **Finishing a repeating task creates the next one,** with a new `id`, the
+  same context and notes, and its subtasks open again. The finished task's
+  `repeat` becomes `""`. Setting `--repeat` on a task without a due date also
+  sets one. Subtasks can't repeat on their own.
+- **`kru undo` is for the user's slips and yours.** It undoes the very last
+  change, which may be one the user made in the TUI, so only run it right
+  after your own command or when asked. It keeps 20 changes for 7 days, and
+  refuses if the task was changed again since.
 - **Done tasks are pruned.** Tasks done more than 7 days ago are deleted
   automatically whenever kru starts.
 - **Removing a bucket with open tasks needs `--force`** and deletes its
@@ -332,6 +346,11 @@ Changing `dir` doesn't move existing data.
 | `Error: "x" is a subtask, and subtasks can't have subtasks of their own` | 1 | add it to the parent task instead |
 | `Error: description cannot be empty` | 1 | pass `-d <text>` |
 | `Error: invalid due date \`x\` (try …)` | 1 | use a format from the table above |
+| `Error: invalid repeat \`x\` (try …)` | 1 | use a form from the table above |
+| `Error: a subtask can't repeat on its own; …` | 1 | set `--repeat` on its parent |
+| `Error: "x" is done; reopen it first` | 1 | only open tasks can be snoozed; `task mark <task> -s todo` |
+| `Error: nothing to undo` | 1 | no change on this device in the last 7 days is left |
+| `Error: "x" was changed since, …` | 1 | change it back with `task mark` instead |
 | `Error: bucket \`x\` still has N open task(s); use --force …` | 1 | move or finish the tasks, or pass `--force` |
 | `Error: nothing to change; pass any of …` | 1 | give `task mark` at least one field flag |
 | `Error: replacing the context needs confirmation; pass --force …` | 1 | use `-a` to add instead, or pass `--force` |

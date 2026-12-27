@@ -6,7 +6,7 @@
 //! the bucket id as associated data, so a sealed bucket can't be passed off
 //! as another. Only the header (id and times) stays readable, so syncing can
 //! still tell which version of a bucket is newer, and whether there are
-//! subtasks.
+//! subtasks or repeating tasks.
 //!
 //! There is no way back from a forgotten password: the tasks can't be
 //! decrypted without it.
@@ -64,6 +64,9 @@ pub struct Sealed {
     /// [`crate::store`]'s file versions).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub subtasks: bool,
+    /// Whether the bucket holds repeating tasks, for the same reason.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repeats: bool,
     pub sealed: Ciphertext,
 }
 
@@ -134,6 +137,7 @@ pub fn seal(bucket: &Bucket, key: &Key) -> Result<Sealed> {
     Ok(Sealed {
         header: bucket.header,
         subtasks: bucket.has_subtasks(),
+        repeats: bucket.iter().any(|task| task.repeat.is_some()),
         sealed: Ciphertext {
             kdf: key.kdf.clone(),
             nonce: hex(&nonce),

@@ -8,6 +8,7 @@
 //! buckets/<id>.json      # one file per bucket, tasks included
 //! tombstones.json        # when deleted tasks and buckets were deleted
 //! notes/<task id>.md     # markdown files attached to tasks
+//! undo.bak               # the last changes, to undo them (this device only)
 //! ```
 //!
 //! Every frontend (CLI, TUI, ...) goes through [`Store`]; it is the only
@@ -19,6 +20,7 @@
 //! - `task.rs`: numbering, looking up and changing tasks
 //! - `io.rs`: opening, saving and pruning
 //! - `privacy.rs`: private buckets: creating, unlocking, locking
+//! - `undo.rs`: the history of changes, and undoing them
 
 mod bucket;
 pub(crate) mod io;
@@ -27,6 +29,7 @@ mod notes;
 mod privacy;
 mod task;
 mod tombstones;
+mod undo;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -45,6 +48,7 @@ use directories::ProjectDirs;
 
 pub use notes::NotesEdit;
 pub use tombstones::{TOMBSTONE_RETENTION, Tombstones};
+pub use undo::{LastChange, UNDO_RETENTION, UNDO_STEPS};
 
 use privacy::Unlocked;
 
@@ -93,6 +97,14 @@ impl<'a> Entry<'a> {
     pub fn checklist_line(&self) -> String {
         let mark = if self.task.is_done() { "x" } else { " " };
         format!("[{mark}] #{} {}", self.num, self.task.description)
+    }
+
+    /// Whether the description or context contains every word of `query`,
+    /// ignoring case.
+    pub fn matches(&self, query: &str) -> bool {
+        let text = format!("{}\n{}", self.task.description, self.task.ctx).to_lowercase();
+        let query = query.to_lowercase();
+        query.split_whitespace().all(|word| text.contains(word))
     }
 
     /// The description as shown in a list: with the progress of its
@@ -157,6 +169,15 @@ pub struct Store {
     /// What was on disk when the store was loaded or last saved; a save
     /// merges against it if another process changed the files meanwhile.
     base: Snapshot,
+
+    /// The active bucket at that time.
+    base_active: Option<Uuid>,
+
+    /// The notes files changed since, as they were (`None`: there was none).
+    touched_notes: BTreeMap<Uuid, Option<String>>,
+
+    /// Tasks created since by finishing repeating ones, as `(done, next)`.
+    repeated: Vec<(Uuid, Uuid)>,
 }
 
 impl Store {

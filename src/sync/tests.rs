@@ -99,6 +99,67 @@ fn a_second_device_joins_and_both_stores_combine() {
 }
 
 #[test]
+fn a_repeating_task_finished_on_both_devices_has_one_next_task() {
+    let d = devices();
+    change(&d.a, |s| {
+        s.add_bucket("home").unwrap();
+        let mut task = Task::new("rent");
+        task.set("due", "today").unwrap();
+        task.set("repeat", "monthly").unwrap();
+        let rent = s.add_task(None, task).unwrap();
+        s.add_subtask(rent, Task::new("check the bill")).unwrap();
+    });
+    init(&d.a, &d.remote, false).unwrap();
+    init(&d.b, &d.remote, false).unwrap();
+    let rent = task_id(&d.a, "rent");
+    for dir in [&d.a, &d.b] {
+        change(dir, |s| {
+            s.edit_task(rent, &[("status", "done")]).unwrap();
+        });
+    }
+    sync(&d.a);
+    sync(&d.b);
+    sync(&d.a);
+    for dir in [&d.a, &d.b] {
+        let store = Store::open(dir).unwrap();
+        let open: Vec<_> = store.entries().filter(|e| !e.task.is_done()).collect();
+        assert_eq!(open.len(), 2, "the next task and its subtask");
+        assert_eq!(open.iter().filter(|e| e.parent().is_some()).count(), 1);
+        assert_eq!(store.entries().count(), 4);
+    }
+}
+
+#[test]
+fn undoing_reaches_the_other_device_but_the_history_does_not() {
+    let d = devices();
+    change(&d.a, |s| {
+        s.add_bucket("home").unwrap();
+        s.add_task(None, Task::new("one")).unwrap();
+    });
+    init(&d.a, &d.remote, false).unwrap();
+    init(&d.b, &d.remote, false).unwrap();
+    let one = task_id(&d.a, "one");
+
+    // Removed, and synced everywhere, before it is undone.
+    change(&d.a, |s| {
+        s.remove_task(one).unwrap();
+    });
+    sync(&d.a);
+    sync(&d.b);
+    assert!(descriptions(&d.b).is_empty());
+    let mut other = Store::open(&d.b).unwrap();
+    assert!(matches!(other.undo(None), Err(Error::NothingToUndo)));
+    Store::open(&d.a).unwrap().undo(None).unwrap();
+    sync(&d.a);
+    sync(&d.b);
+    assert_eq!(descriptions(&d.b), ["one"]);
+
+    let git = Git::new(&d.a, false).unwrap();
+    let files = git.run(&["ls-files"]).unwrap();
+    assert!(!files.contains("undo"), "{files}");
+}
+
+#[test]
 fn edits_on_both_devices_merge() {
     let d = devices();
     change(&d.a, |s| {

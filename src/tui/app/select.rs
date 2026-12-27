@@ -18,11 +18,21 @@ impl App {
     }
 
     /// Open tasks of the selected bucket, most urgent first. In the today
-    /// view: open tasks of every bucket that are due today or overdue.
+    /// view: open tasks of every bucket that are due today or overdue. While
+    /// searching: those of every bucket that match.
     /// Subtasks come right after their parent, if that is listed.
     pub fn open_tasks(&self) -> Vec<Entry<'_>> {
         if self.today {
             return nested(self.due_today());
+        }
+        if let Some(query) = &self.search {
+            let mut found: Vec<_> = self
+                .store
+                .entries()
+                .filter(|e| !e.task.is_done() && e.matches(query))
+                .collect();
+            found.sort_by(|a, b| a.task.cmp_urgency(b.task));
+            return nested(found);
         }
         let Some(bucket) = self.selected_bucket() else {
             return Vec::new();
@@ -52,9 +62,15 @@ impl App {
         due
     }
 
-    /// Done tasks of every bucket, most recently completed first.
+    /// Done tasks of every bucket, most recently completed first; only the
+    /// matching ones while searching.
     pub fn done_tasks(&self) -> Vec<Entry<'_>> {
-        let mut done: Vec<_> = self.store.entries().filter(|e| e.task.is_done()).collect();
+        let matches = |e: &Entry| self.search.as_ref().is_none_or(|query| e.matches(query));
+        let mut done: Vec<_> = self
+            .store
+            .entries()
+            .filter(|e| e.task.is_done() && matches(e))
+            .collect();
         done.sort_by_key(|e| std::cmp::Reverse(e.task.time_completed));
         nested(done)
     }
@@ -116,6 +132,7 @@ impl App {
         if let Some(index) = self.store.buckets().position(|b| b.header.id == id) {
             self.bucket_index = index;
             self.today = false;
+            self.search = None;
             self.task_index = 0;
         }
     }

@@ -72,6 +72,8 @@ pub enum Action {
     FocusNext,
     FocusPrev,
     Add,
+    /// Adds a subtask to the task, or another one next to a subtask.
+    AddSubtask,
     Edit,
     Remove,
     UseBucket,

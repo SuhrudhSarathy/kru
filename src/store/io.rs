@@ -25,24 +25,7 @@ impl Store {
     /// tasks older than [`DONE_RETENTION`] (and old tombstones).
     pub fn open(dir: impl Into<PathBuf>) -> Result<Store> {
         let dir = dir.into();
-        let (snapshot, mut state) = {
-            let _lock = lock(&dir)?;
-            let state_path = dir.join("state.json");
-            let state: State = if state_path.exists() {
-                read_versioned(&state_path, File::State)?
-            } else {
-                State::default()
-            };
-            (load_snapshot(&dir)?, state)
-        };
-
-        // If the active bucket has somehow been deleted, reset it to none.
-        if state.active.is_some_and(|id| {
-            !snapshot.buckets.contains_key(&id) && !snapshot.sealed.contains_key(&id)
-        }) {
-            state.active = None;
-        }
-
+        let (snapshot, state) = load(&dir)?;
         let mut store = Store {
             dir,
             buckets: snapshot.buckets.clone(),
@@ -59,6 +42,20 @@ impl Store {
             store.save()?;
         }
         Ok(store)
+    }
+
+    /// Re-reads the store from disk, picking up what other processes saved.
+    /// Private buckets unlocked in this session stay unlocked. Changes not
+    /// saved yet are dropped.
+    pub fn refresh(&mut self) -> Result<()> {
+        let (snapshot, state) = load(&self.dir)?;
+        self.buckets = snapshot.buckets.clone();
+        self.sealed = snapshot.sealed.clone();
+        self.tombstones = snapshot.tombstones.clone();
+        self.state = state;
+        self.base = snapshot;
+        self.reopen_unlocked();
+        Ok(())
     }
 
     /// Writes the store to disk. If another process (a CLI command, a sync,
@@ -102,7 +99,8 @@ impl Store {
     }
 
     /// Deletes done tasks completed more than `retention` ago, with their
-    /// markdown files. Returns the number of tasks deleted.
+    /// markdown files. A task goes together with its subtasks, once they are
+    /// all done. Returns the number of tasks deleted.
     pub fn prune(&mut self, retention: SignedDuration) -> usize {
         let cutoff = Timestamp::now()
             .checked_sub(retention)
@@ -114,15 +112,37 @@ impl Store {
                     .task
                     .time_completed
                     .unwrap_or(e.task.header.time_last_edited);
-                e.task.is_done() && completed < cutoff
+                let unfinished = e.subtasks().any(|task| !task.is_done());
+                e.task.is_done() && completed < cutoff && e.parent().is_none() && !unfinished
             })
             .map(|e| e.task.header.id)
             .collect();
-        for &id in &expired {
+        let before = self.entries().count();
+        for id in expired {
             let _ = self.remove_task(id);
         }
-        expired.len()
+        before - self.entries().count()
     }
+}
+
+/// Reads everything in `dir`: the syncable part and this device's state. An
+/// active bucket that has somehow been deleted is reset to none.
+fn load(dir: &Path) -> Result<(Snapshot, State)> {
+    let _lock = lock(dir)?;
+    let state_path = dir.join("state.json");
+    let mut state: State = if state_path.exists() {
+        read_versioned(&state_path, File::State)?
+    } else {
+        State::default()
+    };
+    let snapshot = load_snapshot(dir)?;
+    if state
+        .active
+        .is_some_and(|id| !snapshot.buckets.contains_key(&id) && !snapshot.sealed.contains_key(&id))
+    {
+        state.active = None;
+    }
+    Ok((snapshot, state))
 }
 
 /// Holds an exclusive lock on the store directory until dropped, so loads

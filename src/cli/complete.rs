@@ -5,9 +5,8 @@
 use std::ffi::OsStr;
 
 use clap_complete::CompletionCandidate;
-use kru::Store;
 use kru::config::Config;
-use kru::task::Status;
+use kru::{Entry, Store};
 
 /// Bucket names, with their open task counts as help.
 pub fn buckets(current: &OsStr) -> Vec<CompletionCandidate> {
@@ -29,19 +28,24 @@ pub fn tasks(current: &OsStr) -> Vec<CompletionCandidate> {
     task_candidates(current, |_| true)
 }
 
-/// Numbers of tasks that aren't done yet.
-pub fn open_tasks(current: &OsStr) -> Vec<CompletionCandidate> {
-    task_candidates(current, |status| status != Status::Done)
+/// Numbers of tasks that can have subtasks.
+pub fn parents(current: &OsStr) -> Vec<CompletionCandidate> {
+    task_candidates(current, |entry| entry.parent().is_none())
 }
 
-fn task_candidates(current: &OsStr, keep: impl Fn(Status) -> bool) -> Vec<CompletionCandidate> {
+/// Numbers of tasks that aren't done yet.
+pub fn open_tasks(current: &OsStr) -> Vec<CompletionCandidate> {
+    task_candidates(current, |entry| !entry.task.is_done())
+}
+
+fn task_candidates(current: &OsStr, keep: impl Fn(&Entry) -> bool) -> Vec<CompletionCandidate> {
     let Ok(store) = Store::open_default() else {
         return Vec::new();
     };
     let current = current.to_string_lossy();
     store
         .entries()
-        .filter(|e| keep(e.task.status))
+        .filter(|e| keep(e))
         .map(|e| (e.num.to_string(), e))
         .filter(|(num, _)| num.starts_with(current.as_ref()))
         .map(|(num, e)| {

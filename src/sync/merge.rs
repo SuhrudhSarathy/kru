@@ -18,6 +18,9 @@
 //! Entities are compared as JSON objects, so fields added to tasks later
 //! are merged without changes here. `status` and `time_completed` are
 //! merged together, so a task can't end up open with a completion time.
+//!
+//! A subtask follows its parent if that moved to another bucket, and becomes
+//! a task of its own if its parent is gone.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,7 +36,7 @@ use crate::task::Task;
 use crate::utils::header::Header;
 
 /// Task fields that only make sense together, merged as one.
-const COUPLED: &[&[&str]] = &[&["status", "time_completed"]];
+const COUPLED: &[&[&str]] = &[&["status", "time_completed"], &["bucket", "parent"]];
 
 /// The result of a merge.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,6 +184,7 @@ pub fn merge(base: &Snapshot, ours: &Snapshot, theirs: &Snapshot) -> Merged {
     }
 
     let redirects = merge_same_names(&mut result, &mut tombstones, &mut conflicts);
+    settle_subtasks(&mut result);
 
     // What exists isn't deleted.
     let task_ids: BTreeSet<Uuid> = result
@@ -474,6 +478,35 @@ fn merge_same_names(
     redirects
 }
 
+/// Makes sure that every subtask is in the bucket of an existing, top-level
+/// parent: one side may have moved or deleted the parent while the other
+/// added a subtask to it.
+fn settle_subtasks(buckets: &mut BTreeMap<Uuid, Bucket>) {
+    let places: BTreeMap<Uuid, (Uuid, Option<Uuid>)> = buckets
+        .iter()
+        .flat_map(|(bucket, b)| b.iter().map(|t| (t.header.id, (*bucket, t.parent))))
+        .collect();
+    for (&id, &(bucket, parent)) in &places {
+        let Some(parent) = parent else { continue };
+        let home = match places.get(&parent) {
+            Some((_, Some(above))) if places.contains_key(above) => None,
+            Some((home, _)) => Some(*home),
+            None => None,
+        };
+        if home == Some(bucket) {
+            continue;
+        }
+        let mut task = (buckets.get_mut(&bucket))
+            .and_then(|b| b.remove(id))
+            .expect("listed above");
+        if home.is_none() {
+            task.parent = None;
+        }
+        let home = buckets.get_mut(&home.unwrap_or(bucket));
+        home.expect("listed above").add(task);
+    }
+}
+
 // --- Entities as JSON ---------------------------------------------------
 
 fn bucket_maps(snapshot: &Snapshot) -> BTreeMap<Uuid, Map<String, Value>> {
@@ -627,6 +660,33 @@ mod tests {
             "b, edited there"
         );
         assert!(merged.conflicts.is_empty());
+    }
+
+    #[test]
+    fn subtasks_follow_a_moved_parent_and_outlive_a_deleted_one() {
+        let subtask = |n: u128, parent: u128, edited: i64| {
+            let mut task = task(n, "sub", edited);
+            task.parent = Some(id(parent));
+            task
+        };
+        let base = home(vec![task(1, "a", 0), task(2, "b", 0)]);
+        // Here: task 1 moves to another bucket, task 2 is deleted.
+        let mut ours = home(vec![]);
+        let mut work = bucket(200, "work", 0);
+        work.add(task(1, "a", 5));
+        ours.buckets.insert(id(200), work);
+        ours.tombstones.tasks.insert(id(2), at(5));
+        // There: both get a subtask.
+        let theirs = home(vec![
+            task(1, "a", 0),
+            task(2, "b", 0),
+            subtask(3, 1, 6),
+            subtask(4, 2, 6),
+        ]);
+        let merged = both_ways(&base, &ours, &theirs).snapshot;
+        assert_eq!(merged.buckets[&id(200)].subtasks(id(1)).count(), 1);
+        assert!(get(&merged, 2).is_none());
+        assert_eq!(get(&merged, 4).unwrap().parent, None);
     }
 
     #[test]

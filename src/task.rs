@@ -8,6 +8,7 @@ use std::str::FromStr;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::utils::due;
 use crate::utils::error::Error;
@@ -133,6 +134,13 @@ pub struct Task {
     /// The attached markdown file, relative to the store directory
     /// (`notes/<id>.md`); see [`Store::attach_md`](crate::Store::attach_md).
     pub mdpath: Option<String>,
+
+    /// For a subtask: the task it belongs to, in the same bucket. Set with
+    /// [`Store::add_subtask`](crate::Store::add_subtask), which keeps
+    /// subtasks one level deep. To read it, use
+    /// [`Bucket::parent_of`](crate::bucket::Bucket::parent_of).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) parent: Option<Uuid>,
 }
 
 impl Task {
@@ -147,6 +155,7 @@ impl Task {
             due: None,
             time_completed: None,
             mdpath: None,
+            parent: None,
         }
     }
 

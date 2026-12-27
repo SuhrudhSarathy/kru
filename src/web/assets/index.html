@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>kru</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121110">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-180.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+
+<form id="sign-in" hidden>
+  <h1>kru <span lang="sa">कृ</span></h1>
+  <input name="username" value="kru" autocomplete="username" hidden>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button class="primary">Sign in</button>
+  <p id="sign-in-error" class="error" role="alert"></p>
+</form>
+
+<div id="app" hidden>
+  <main>
+    <section id="buckets" class="pane" aria-label="Buckets"></section>
+    <section id="tasks" class="pane" aria-label="Tasks"></section>
+    <section id="done" class="pane" aria-label="Done"></section>
+  </main>
+  <footer>
+    <div id="message" role="status"></div>
+    <div id="keys" aria-hidden="true"></div>
+    <nav id="tabs" aria-label="Views"></nav>
+  </footer>
+</div>
+
+</body>
+</html>

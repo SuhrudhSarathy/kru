@@ -46,7 +46,9 @@ impl App {
             return Err(UiError("Select tasks in a task pane: press l".to_string()));
         }
         if self.expanded.is_some() {
-            return Err(UiError("Close the expanded view first: press x".to_string()));
+            return Err(UiError(
+                "Close the expanded view first: press x".to_string(),
+            ));
         }
         let at = self.cursor_index();
         self.anchor.get_or_insert(at);
@@ -109,7 +111,9 @@ impl App {
                 self.confirm(format!("{verb} {n} tasks?"), Op::EditTasks { ids, edits });
             }
             Action::CyclePriority => {
-                let first = tasks.first().ok_or_else(|| UiError("No tasks".to_string()))?;
+                let first = tasks
+                    .first()
+                    .ok_or_else(|| UiError("No tasks".to_string()))?;
                 let field = first
                     .task
                     .fields()

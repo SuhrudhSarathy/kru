@@ -18,6 +18,10 @@ pub enum TaskCommand {
         /// Bucket to add to [default: the active bucket]
         #[arg(short, long, add = ArgValueCompleter::new(complete::buckets))]
         bucket: Option<String>,
+
+        /// Make it a subtask of this task (which can't be a subtask itself)
+        #[arg(long, value_name = "TASK", conflicts_with = "bucket", add = ArgValueCompleter::new(complete::parents))]
+        parent: Option<String>,
     },
 
     /// List tasks; done tasks are hidden unless --all or --status done
@@ -73,13 +77,14 @@ pub enum TaskCommand {
         force: bool,
     },
 
-    /// Mark one or more tasks as done
+    /// Mark one or more tasks as done, with their subtasks
     Done {
         #[arg(required = true, help = TASKS_HELP, add = ArgValueCompleter::new(complete::open_tasks))]
         tasks: Vec<String>,
     },
 
-    /// Move a task to another bucket
+    /// Move a task to another bucket, with its subtasks. A subtask moved on
+    /// its own becomes a separate task
     #[command(visible_alias = "mv")]
     Move {
         #[arg(help = TASK_HELP, add = ArgValueCompleter::new(complete::tasks))]
@@ -90,7 +95,7 @@ pub enum TaskCommand {
         bucket: String,
     },
 
-    /// Remove one or more tasks
+    /// Remove one or more tasks, with their subtasks
     #[command(visible_alias = "rm")]
     Remove {
         #[arg(required = true, help = TASKS_HELP, add = ArgValueCompleter::new(complete::tasks))]
@@ -126,6 +131,10 @@ pub struct ListArgs {
     #[arg(short = 'q', long)]
     query: Option<String>,
 
+    /// Only the subtasks of this task
+    #[arg(long, value_name = "TASK", add = ArgValueCompleter::new(complete::parents))]
+    parent: Option<String>,
+
     /// Include done tasks
     #[arg(short, long)]
     all: bool,
@@ -140,16 +149,24 @@ pub fn run(
     as_json: bool,
 ) -> Result<()> {
     match command {
-        TaskCommand::Add { bucket } => {
+        TaskCommand::Add { bucket, parent } => {
             let mut task = Task::new("");
             for (key, input) in fields {
                 task.set(key, input)?;
             }
-            let id = store.add_task(bucket.as_deref(), task)?;
+            let id = match parent {
+                Some(parent) => store.add_subtask(store.resolve(&parent)?, task)?,
+                None => store.add_task(bucket.as_deref(), task)?,
+            };
             store.save()?;
             let entry = store.find(id)?;
             if as_json {
                 json::print(json::entry(&entry));
+            } else if let Some(parent) = entry.parent() {
+                println!(
+                    "Added subtask #{} to \"{}\".",
+                    entry.num, parent.description
+                );
             } else {
                 println!("Added task #{} to {}.", entry.num, entry.bucket.name);
             }
@@ -162,7 +179,7 @@ pub fn run(
             if as_json {
                 json::print(json::entry(&entry));
             } else {
-                output::print_task_details(&entry);
+                output::print_task_details(store, &entry);
             }
         }
 
@@ -311,19 +328,23 @@ pub fn run(
         }
 
         TaskCommand::Done { tasks } => {
-            let mut done = Vec::new();
-            for (num, id) in resolve(store, &tasks)? {
-                store.edit_task(id, &[("status", "done")])?;
-                let entry = store.find(id)?;
-                if as_json {
-                    done.push(json::entry(&entry));
-                } else {
-                    println!("Done #{num} {}", entry.task.description);
-                }
+            let asked = resolve(store, &tasks)?;
+            // Their open subtasks are done with them.
+            let affected = with_subtasks(store, &asked, |task| !task.is_done())?;
+            for (_, id) in &asked {
+                store.edit_task(*id, &[("status", "done")])?;
             }
             store.save()?;
+            let done: Vec<_> = affected
+                .iter()
+                .map(|(_, id)| store.find(*id))
+                .collect::<kru::Result<_>>()?;
             if as_json {
-                json::print(done.into());
+                json::print(json::entries(&done));
+            } else {
+                for entry in done {
+                    println!("Done #{} {}", entry.num, entry.task.description);
+                }
             }
         }
 
@@ -343,21 +364,28 @@ pub fn run(
         }
 
         TaskCommand::Remove { tasks } => {
-            // Resolve every number before removing anything, since removal
+            let asked = resolve(store, &tasks)?;
+            // Describe them all before removing anything, since removal
             // renumbers the tasks after it.
+            let mut ids = Vec::new();
             let mut removed = Vec::new();
-            for (num, id) in resolve(store, &tasks)? {
-                let bucket = store.find(id)?.bucket.name.clone();
-                let task = store.remove_task(id)?;
-                if as_json {
-                    removed.push(json::task(num, &bucket, &task));
+            for (num, id) in with_subtasks(store, &asked, |_| true)? {
+                let entry = store.find(id)?;
+                ids.push(id);
+                removed.push(if as_json {
+                    json::entry(&entry)
                 } else {
-                    println!("Removed #{num} {}", task.description);
-                }
+                    format!("Removed #{num} {}", entry.task.description).into()
+                });
             }
+            store.remove_tasks(&ids)?;
             store.save()?;
             if as_json {
                 json::print(removed.into());
+            } else {
+                for line in removed.iter().filter_map(|line| line.as_str()) {
+                    println!("{line}");
+                }
             }
         }
     }
@@ -372,6 +400,10 @@ fn list(store: &Store, args: ListArgs, as_json: bool) -> Result<()> {
         Some(name) => Some(store.bucket(name)?.header.id),
         None => None,
     };
+    let parent = match &args.parent {
+        Some(task) => Some(store.resolve(task)?),
+        None => None,
+    };
     let query = args.query.map(|q| q.to_lowercase());
     let show_done = args.all || args.status.is_some();
 
@@ -379,6 +411,7 @@ fn list(store: &Store, args: ListArgs, as_json: bool) -> Result<()> {
     let mut entries: Vec<_> = store
         .entries()
         .filter(|e| bucket.is_none_or(|id| e.bucket.header.id == id))
+        .filter(|e| parent.is_none_or(|id| e.parent().is_some_and(|parent| parent.header.id == id)))
         .filter(|e| args.status.is_none_or(|s| e.task.status == s))
         .filter(|e| args.priority.is_none_or(|p| e.task.priority == p))
         .filter(|e| {
@@ -408,7 +441,7 @@ fn list(store: &Store, args: ListArgs, as_json: bool) -> Result<()> {
     } else if entries.is_empty() {
         println!("No tasks.");
     } else {
-        output::print_tasks(&entries);
+        output::print_tasks(entries);
     }
     if hidden_done > 0 {
         println!("({hidden_done} done task(s) hidden; use --all to show them)");
@@ -429,6 +462,23 @@ fn resolve(store: &Store, references: &[String]) -> Result<Vec<(usize, Uuid)>> {
     resolved.sort_unstable();
     resolved.dedup();
     Ok(resolved)
+}
+
+/// `tasks` and those of their subtasks that match `keep`, in number order.
+fn with_subtasks(
+    store: &Store,
+    tasks: &[(usize, Uuid)],
+    keep: impl Fn(&Task) -> bool,
+) -> Result<Vec<(usize, Uuid)>> {
+    let mut all = tasks.to_vec();
+    for (_, id) in tasks {
+        for task in store.find(*id)?.subtasks().filter(|task| keep(task)) {
+            all.push((store.find(task.header.id)?.num, task.header.id));
+        }
+    }
+    all.sort_unstable();
+    all.dedup();
+    Ok(all)
 }
 
 /// Fails, with a hint to pass `--force`, if `action` can't be confirmed

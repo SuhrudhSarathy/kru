@@ -8,7 +8,7 @@
 <nav class="side" id="side"><button class="menu" onclick="document.getElementById('side').classList.toggle('open')">Menu</button>
 <a class="brand" href="./">kru<span>कृ</span></a><div class="tag">Tasks, organised in buckets</div>
 <div class="search"><input id="q" type="search" placeholder="Search docs…  ( / )" autocomplete="off"><div id="results"></div></div>
-<div class="links"><a class="l" href="./">Overview</a><div class="grp">Start</div><a class="l" href="install.html">Install</a><a class="l" href="getting-started.html">Getting started</a><div class="grp">Use</div><a class="l" href="guides.html">Workflows</a><a class="l" href="tui.html">Terminal UI</a><a class="l" href="tasks.html">Tasks & fields</a><a class="l" href="buckets.html">Buckets</a><a class="l on" href="cli.html">CLI reference</a><div class="grp">Features</div><a class="l" href="private.html">Private buckets</a><a class="l" href="sync.html">Syncing</a><a class="l" href="config.html">Settings & storage</a><a class="l" href="agents.html">Scripts & agents</a><div class="grp">Reference</div><a class="l" href="concepts.html">How it works</a><a class="l" href="library.html">Rust library</a><a class="l" href="faq.html">FAQ & troubleshooting</a><a class="l" href="changelog.html">Changelog</a><div class="grp">Links</div><a class="l" href="https://github.com/SuhrudhSarathy/kru">GitHub ↗</a><a class="l" href="https://github.com/SuhrudhSarathy/kru/releases/latest">Releases ↗</a></div></nav>
+<div class="links"><a class="l" href="./">Overview</a><div class="grp">Start</div><a class="l" href="install.html">Install</a><a class="l" href="getting-started.html">Getting started</a><div class="grp">Use</div><a class="l" href="guides.html">Workflows</a><a class="l" href="tui.html">Terminal UI</a><a class="l" href="web.html">Phone & browser</a><a class="l" href="tasks.html">Tasks & fields</a><a class="l" href="buckets.html">Buckets</a><a class="l on" href="cli.html">CLI reference</a><div class="grp">Features</div><a class="l" href="private.html">Private buckets</a><a class="l" href="sync.html">Syncing</a><a class="l" href="config.html">Settings & storage</a><a class="l" href="agents.html">Scripts & agents</a><div class="grp">Reference</div><a class="l" href="concepts.html">How it works</a><a class="l" href="library.html">Rust library</a><a class="l" href="faq.html">FAQ & troubleshooting</a><a class="l" href="changelog.html">Changelog</a><div class="grp">Links</div><a class="l" href="https://github.com/SuhrudhSarathy/kru">GitHub ↗</a><a class="l" href="https://github.com/SuhrudhSarathy/kru/releases/latest">Releases ↗</a></div></nav>
 <main><h1>CLI reference</h1>
 <p class="lead">Every command. <code>kru &lt;command&gt; --help</code> is always the authority.</p>
 <h2 id="global-options">Global options</h2>
@@ -20,15 +20,15 @@
 <p><code>kru</code> with no command opens the <a href="tui.html">TUI</a> (with <code>--json</code> it is an error instead).</p>
 <h2 id="kru-task">kru task</h2>
 <table><tr><th>Command</th><th>What it does</th></tr>
-<tr><td><code>task add</code></td><td>Add a task. <code>-d</code> required; <code>-b</code> bucket (default: active); plus <code>-c -p -s --due</code></td></tr>
-<tr><td><code>task list</code> <i>(ls)</i></td><td>List tasks. Filters: <code>-b</code> bucket, <code>-s</code> status, <code>-p</code> priority, <code>-q</code> text, <code>-a</code> include done</td></tr>
+<tr><td><code>task add</code></td><td>Add a task. <code>-d</code> required; <code>-b</code> bucket (default: active); plus <code>-c -p -s --due</code>. <code>--parent &lt;task&gt;</code> makes it a <a href="tasks.html#subtasks">subtask</a>, instead of <code>-b</code></td></tr>
+<tr><td><code>task list</code> <i>(ls)</i></td><td>List tasks. Filters: <code>-b</code> bucket, <code>-s</code> status, <code>-p</code> priority, <code>-q</code> text, <code>--parent</code> subtasks of a task, <code>-a</code> include done</td></tr>
 <tr><td><code>task show &lt;task&gt;</code></td><td>Every detail of a task</td></tr>
 <tr><td><code>task mark &lt;task&gt;</code> <i>(edit)</i></td><td>Change fields with <code>-d -c -p -s --due</code>. All-or-nothing; setting an unchanged value is a no-op</td></tr>
 <tr><td><code>task ctx &lt;task&gt; [text]</code></td><td>Show context; <code>-a text</code> appends a line; <code>text</code> replaces (asks unless <code>-f</code>)</td></tr>
 <tr><td><code>task md &lt;task&gt;</code></td><td>Open the markdown notes in your editor (creating them). <code>--path</code> prints the path; <code>--remove</code> deletes (asks unless <code>-f</code>)</td></tr>
-<tr><td><code>task done &lt;task&gt;…</code></td><td>Mark one or more tasks done</td></tr>
-<tr><td><code>task move &lt;task&gt; -b &lt;bucket&gt;</code> <i>(mv)</i></td><td>Move to another bucket</td></tr>
-<tr><td><code>task remove &lt;task&gt;…</code> <i>(rm)</i></td><td>Remove tasks</td></tr></table>
+<tr><td><code>task done &lt;task&gt;…</code></td><td>Mark one or more tasks done, with their subtasks</td></tr>
+<tr><td><code>task move &lt;task&gt; -b &lt;bucket&gt;</code> <i>(mv)</i></td><td>Move to another bucket, with its subtasks</td></tr>
+<tr><td><code>task remove &lt;task&gt;…</code> <i>(rm)</i></td><td>Remove tasks, with their subtasks</td></tr></table>
 <h2 id="kru-bucket">kru bucket</h2>
 <table><tr><th>Command</th><th>What it does</th></tr>
 <tr><td><code>bucket add &lt;name&gt; [--private]</code></td><td>Create a bucket (optionally encrypted)</td></tr>
@@ -51,6 +51,7 @@
 <tr><td><code>config path</code></td><td>The config file's path</td></tr></table>
 <h2 id="other">Other</h2>
 <table><tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>serve [--port N] [--host IP] [--set-password]</code></td><td>Serve kru to a browser until Ctrl+C (<a href="web.html">Phone &amp; browser</a>)</td></tr>
 <tr><td><code>prune [--days N]</code></td><td>Delete done tasks completed more than N days ago (default 7)</td></tr>
 <tr><td><code>path</code></td><td>Print where kru stores its data</td></tr></table>
 <h2 id="exit-codes">Exit codes</h2>

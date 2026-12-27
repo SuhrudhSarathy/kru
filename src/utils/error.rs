@@ -29,6 +29,9 @@ pub enum Error {
     #[error("`{reference}` matches {count} tasks; use more of the id")]
     AmbiguousTask { reference: String, count: usize },
 
+    #[error("\"{0}\" is a subtask, and subtasks can't have subtasks of their own")]
+    NestedSubtask(String),
+
     #[error("{0} cannot be empty")]
     EmptyField(&'static str),
 

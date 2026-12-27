@@ -20,7 +20,7 @@ use crate::tui::wrap::{wrap, wrap_display};
 pub(super) fn render(frame: &mut Frame, app: &App, entry: &Entry) {
     match &app.mode {
         Mode::Edit(editor) => render_editor(frame, app, entry, editor),
-        _ => render_view(frame, entry),
+        _ => render_view(frame, app, entry),
     }
 }
 
@@ -39,9 +39,9 @@ fn inner_width(frame: &Frame) -> usize {
 }
 
 /// Read-only: the description as a title, then the detail fields.
-fn render_view(frame: &mut Frame, entry: &Entry) {
+fn render_view(frame: &mut Frame, app: &App, entry: &Entry) {
     let description = wrap_display(&entry.task.description, inner_width(frame));
-    let details = details(entry, inner_width(frame));
+    let details = details(app, entry, inner_width(frame));
 
     // Description, a separator line, then the fields.
     let area = area(frame, description.len() + 1 + details.len());
@@ -80,9 +80,10 @@ fn render_view(frame: &mut Frame, entry: &Entry) {
     );
 }
 
-/// One `label  value` line per detail field, after the bucket.
+/// One `label  value` line per detail field, after the bucket, then the
+/// subtasks.
 /// Long values wrap within `width`, continuing under the value.
-fn details(entry: &Entry, width: usize) -> Vec<Line<'static>> {
+fn details(app: &App, entry: &Entry, width: usize) -> Vec<Line<'static>> {
     let now = Timestamp::now();
     let bucket = ("Bucket", entry.bucket.name.clone(), Tone::Neutral);
     let fields = entry
@@ -91,7 +92,22 @@ fn details(entry: &Entry, width: usize) -> Vec<Line<'static>> {
         .into_iter()
         .filter(|field| field.in_detail)
         .map(|field| (field.label, field.value.long(now), field.tone));
-    let rows: Vec<_> = std::iter::once(bucket).chain(fields).collect();
+    let parent = entry
+        .parent()
+        .map(|parent| ("Subtask of", parent.description.clone(), Tone::Neutral));
+    let subtasks = entry
+        .subtasks()
+        .filter_map(|task| app.store.find(task.header.id).ok())
+        .enumerate()
+        .map(|(i, entry)| {
+            let label = if i == 0 { "Subtasks" } else { "" };
+            (label, entry.checklist_line(), Tone::Neutral)
+        });
+    let rows: Vec<_> = std::iter::once(bucket)
+        .chain(parent)
+        .chain(fields)
+        .chain(subtasks)
+        .collect();
 
     let label_width = rows
         .iter()

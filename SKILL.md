@@ -14,7 +14,8 @@ agents (LLMs, scripts) driving it from a shell. Humans can read it too.
    is the interface. `--json` works anywhere on the command line
    (`kru task list --json` or `kru --json task list`).
 2. **Never run bare `kru`.** With no command it opens an interactive TUI and
-   blocks. `kru --json` with no command is an error, not the TUI.
+   blocks. `kru --json` with no command is an error, not the TUI. `kru serve`
+   (a web server for people) blocks too.
 3. **Check the exit code.** `0` = success, JSON on stdout. Non-zero = failure,
    nothing on stdout, a one-line message on stderr starting `Error:` (exit
    `1`) or `error:` (exit `2`, bad arguments).
@@ -49,7 +50,7 @@ export KRU_DIR="$(mktemp -d)"
 
 ### Task
 
-Every command that returns a task returns this object. Keys after `bucket`
+Every command that returns a task returns this object. Keys after `parent`
 are the task's fields, in display order; new fields may appear in future
 versions, so ignore keys you don't know.
 
@@ -57,6 +58,7 @@ versions, so ignore keys you don't know.
 {
   "num": 1,
   "bucket": "home",
+  "parent": null,
   "description": "Pay rent",
   "ctx": "Landlord: Sam\nPay by bank transfer",
   "priority": "high",
@@ -74,6 +76,7 @@ versions, so ignore keys you don't know.
 |---|---|---|
 | `num` | integer | Position for people; can shift, see rule 4 |
 | `bucket` | string | Bucket name |
+| `parent` | UUID string or `null` | For a subtask, the `id` of the task it belongs to |
 | `description` | string | |
 | `ctx` | string | Extra context; may contain `\n`; `""` if none |
 | `priority` | `"low"` \| `"medium"` \| `"high"` | |
@@ -112,15 +115,16 @@ versions, so ignore keys you don't know.
 | `kru task list [filters] --json` | array of tasks (`[]` if none) |
 | `kru task show <task> --json` | task |
 | `kru task add -d <text> [field flags] [-b <bucket>] --json` | the new task |
+| `kru task add --parent <task> -d <text> [field flags] --json` | the new subtask, in the parent's bucket |
 | `kru task mark <task> <field flags> --json` | `{"task": task, "changes": [change, …]}` |
 | `kru task ctx <task> --json` | task (read its `ctx`) |
 | `kru task ctx <task> -a <text> --json` | `{"task": task, "changes": [change, …]}`; adds `text` as a new line |
 | `kru task ctx <task> <text> --force --json` | same; replaces the whole context (`""` clears it) |
 | `kru task md <task> --json` | `{"task": task, "path": "/abs/…/notes/<id>.md", "created": bool}`; attaches the file if needed |
 | `kru task md <task> --remove --force --json` | `{"task": task, "removed": "/abs/…"}`; deletes the file |
-| `kru task done <task>… --json` | array of the updated tasks |
+| `kru task done <task>… --json` | array of the tasks now done, their subtasks included |
 | `kru task move <task> -b <bucket> --json` | the task, with its new `num` |
-| `kru task remove <task>… --json` | array of the removed tasks, as they were |
+| `kru task remove <task>… --json` | array of the removed tasks as they were, their subtasks included |
 | `kru bucket list --json` | array of buckets |
 | `kru bucket add <name> --json` | bucket |
 | `kru bucket use <name> --json` | bucket (now active) |
@@ -160,6 +164,7 @@ always lists the current fields.
 | `-s`, `--status <status>` | only this status (includes done tasks if `done`) |
 | `-p`, `--priority <priority>` | only this priority |
 | `-q`, `--query <text>` | description contains text (case-insensitive) |
+| `--parent <task>` | only the subtasks of this task |
 | `-a`, `--all` | include done tasks |
 
 Results are ordered most urgent first: open before done, then earliest due
@@ -186,6 +191,10 @@ date (no due date last), then higher priority.
   that already has context fails without `--force` when not run in a
   terminal (or with `--json`). Appending (`-a`) never needs it. Note that
   `task mark --ctx` replaces without asking, like any other field flag.
+- **Subtasks are one level deep.** `--parent` fails on a task that is a
+  subtask itself. Finishing, moving or removing a task does the same to its
+  subtasks. Reopening a subtask, or adding one to a done task, reopens the
+  task. Finishing every subtask doesn't finish the task.
 - **Done tasks are pruned.** Tasks done more than 7 days ago are deleted
   automatically whenever kru starts.
 - **Removing a bucket with open tasks needs `--force`** and deletes its
@@ -255,6 +264,11 @@ kru task list --json | jq --arg now "$now" '[.[] | select(.due != null and .due 
 id=$(kru task list -q "flights" --json | jq -r '.[0].id')
 kru task done "$id" --json
 
+# Break a task into subtasks, then see which are left.
+kru task add --parent "$id" -d "Compare prices" --json
+kru task add --parent "$id" -d "Book seats" --due fri --json
+kru task list --parent "$id" --json | jq -r '.[].description'
+
 # Change several fields at once and see what changed.
 kru task mark "$id" -p medium -s in-progress --due none --json | jq '.changes'
 
@@ -315,6 +329,7 @@ Changing `dir` doesn't move existing data.
 | `Error: no task #N` | 1 | numbers shift; use the task's `id`, or re-read with `task list --all --json` |
 | `Error: no task matches \`x\`` | 1 | check the id with `task list --all --json` |
 | `Error: \`x\` matches N tasks; use more of the id` | 1 | pass the full `id` |
+| `Error: "x" is a subtask, and subtasks can't have subtasks of their own` | 1 | add it to the parent task instead |
 | `Error: description cannot be empty` | 1 | pass `-d <text>` |
 | `Error: invalid due date \`x\` (try …)` | 1 | use a format from the table above |
 | `Error: bucket \`x\` still has N open task(s); use --force …` | 1 | move or finish the tasks, or pass `--force` |

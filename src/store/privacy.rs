@@ -240,6 +240,23 @@ mod tests {
     }
 
     #[test]
+    fn refreshing_brings_in_other_changes_and_stays_unlocked() {
+        let dir = TempDir::new();
+        let (mut store, _) = private_store(&dir);
+        let mut other = Store::open(&dir.0).unwrap();
+        other.unlock("pw").unwrap();
+        other.add_task(Some("diary"), Task::new("b")).unwrap();
+        other.set_active_bucket("diary").unwrap();
+        other.save().unwrap();
+
+        store.add_task(Some("home"), Task::new("unsaved")).unwrap();
+        store.refresh().unwrap();
+        assert_eq!(store.bucket("diary").unwrap().len(), 2);
+        assert_eq!(store.bucket("home").unwrap().len(), 1);
+        assert_eq!(store.active_bucket().unwrap().name, "diary");
+    }
+
+    #[test]
     fn a_locked_active_bucket_is_kept_but_refuses_tasks() {
         let dir = TempDir::new();
         let (mut store, id) = private_store(&dir);

@@ -10,9 +10,9 @@ use kru::task::{Field, field};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::Stylize;
-use std::ops::RangeInclusive;
 use ratatui::text::{Line, Text};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState};
+use std::ops::RangeInclusive;
 
 use super::style;
 use crate::theme;
@@ -69,9 +69,9 @@ pub(super) fn render_done(frame: &mut Frame, app: &App, area: Rect) {
     let focused = app.focus == Focus::Done;
     let tasks = app.done_tasks();
     let marked = focused.then(|| app.selection()).flatten();
-    let selected = marked
-        .as_ref()
-        .map_or(String::new(), |r| format!(" · {} selected", r.clone().count()));
+    let selected = marked.as_ref().map_or(String::new(), |r| {
+        format!(" · {} selected", r.clone().count())
+    });
     let block = Block::new()
         .borders(Borders::TOP)
         .title(format!(" Done · all buckets ({}){selected} ", tasks.len()))
@@ -126,6 +126,7 @@ fn task_table(
     let used = widths.iter().sum::<u16>() + COLUMN_SPACING * widths.len() as u16;
     let description_width = usize::from(width.saturating_sub(used)).max(1);
 
+    let listed: Vec<_> = entries.iter().map(|e| e.task.header.id).collect();
     let rows: Vec<Row> = entries
         .iter()
         .zip(&fields)
@@ -139,8 +140,10 @@ fn task_table(
                 let field = &fields[i];
                 cells.push(Cell::from(field.value.short()).style(style::tone(field.tone)));
             }
-            let (description, height) =
-                description_cell(&entry.task.description, description_width);
+            let nested = entry
+                .parent()
+                .is_some_and(|parent| listed.contains(&parent.header.id));
+            let (description, height) = description_cell(&entry.title(nested), description_width);
             cells.push(description);
 
             let mut row = Row::new(cells).height(height);

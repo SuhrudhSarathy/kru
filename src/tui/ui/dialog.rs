@@ -87,6 +87,10 @@ fn prompt_title(app: &App, prompt: Prompt) -> String {
             Some(bucket) => format!("New task in {}", bucket.name),
             None => "New task".to_string(),
         },
+        Prompt::AddSubtask { parent } => match app.store.find(parent) {
+            Ok(entry) => format!("New subtask of #{}", entry.num),
+            Err(_) => "New subtask".to_string(),
+        },
         Prompt::MoveTask => {
             let names: Vec<_> = app.store.buckets().map(|b| b.name.as_str()).collect();
             format!("Move to bucket ({})", names.join(", "))

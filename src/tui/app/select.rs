@@ -4,6 +4,7 @@
 use jiff::Zoned;
 use kru::Entry;
 use kru::bucket::Bucket;
+use kru::store::nest;
 use kru::task::Task;
 use kru::utils::due;
 use uuid::Uuid;
@@ -18,9 +19,10 @@ impl App {
 
     /// Open tasks of the selected bucket, most urgent first. In the today
     /// view: open tasks of every bucket that are due today or overdue.
+    /// Subtasks come right after their parent, if that is listed.
     pub fn open_tasks(&self) -> Vec<Entry<'_>> {
         if self.today {
-            return self.due_today();
+            return nested(self.due_today());
         }
         let Some(bucket) = self.selected_bucket() else {
             return Vec::new();
@@ -32,7 +34,7 @@ impl App {
             .filter(|e| e.bucket.header.id == bucket && !e.task.is_done())
             .collect();
         open.sort_by(|a, b| a.task.cmp_urgency(b.task));
-        open
+        nested(open)
     }
 
     /// Open tasks of every bucket due before the end of today, most urgent
@@ -54,7 +56,7 @@ impl App {
     pub fn done_tasks(&self) -> Vec<Entry<'_>> {
         let mut done: Vec<_> = self.store.entries().filter(|e| e.task.is_done()).collect();
         done.sort_by_key(|e| std::cmp::Reverse(e.task.time_completed));
-        done
+        nested(done)
     }
 
     /// The highlighted task in the focused pane, if that pane lists tasks.
@@ -85,6 +87,15 @@ impl App {
         self.target_task()
             .map(|e| e.task)
             .ok_or_else(|| no_task_selected(self.focus))
+    }
+
+    /// The task that a new subtask goes to: the target task, or its parent
+    /// if it is a subtask.
+    pub(super) fn require_parent(&self) -> Result<Uuid> {
+        let entry = self
+            .target_task()
+            .ok_or_else(|| no_task_selected(self.focus))?;
+        Ok(entry.parent().unwrap_or(entry.task).header.id)
     }
 
     /// Id and a short label like `#3 "Buy milk"` for the target task.
@@ -141,6 +152,11 @@ impl App {
             self.expanded = None;
         }
     }
+}
+
+/// `entries` with subtasks right after their parent.
+fn nested(entries: Vec<Entry<'_>>) -> Vec<Entry<'_>> {
+    nest(entries).into_iter().map(|(entry, _)| entry).collect()
 }
 
 /// The error for task actions when no task is highlighted.

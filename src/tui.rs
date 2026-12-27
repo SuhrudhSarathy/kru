@@ -8,85 +8,21 @@ mod terminal;
 mod ui;
 mod wrap;
 
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::time::Duration;
 
 use anyhow::Result;
 use kru::Store;
 use kru::config::Config;
-use kru::sync::{self, Report};
+use kru::sync;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{Event, KeyEventKind, poll, read};
 
+use crate::syncer::{Syncer, describe};
 use app::App;
-
-/// How often the TUI syncs in the background when `autosync` is on.
-const AUTOSYNC_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// How long to wait for a key before checking on background work.
 const TICK: Duration = Duration::from_millis(250);
-
-/// Runs syncs on background threads so the UI never waits for the network.
-/// At most one sync runs at a time; its result arrives on `results`.
-struct Syncer {
-    dir: PathBuf,
-    results: Receiver<kru::Result<Report>>,
-    sender: Sender<kru::Result<Report>>,
-    running: bool,
-    /// When the next periodic sync is due; `None` without `autosync`.
-    next_auto: Option<Instant>,
-}
-
-impl Syncer {
-    fn new(dir: PathBuf, autosync: bool) -> Self {
-        let (sender, results) = mpsc::channel();
-        Self {
-            dir,
-            results,
-            sender,
-            running: false,
-            next_auto: autosync.then(|| Instant::now() + AUTOSYNC_EVERY),
-        }
-    }
-
-    /// Starts a sync in the background. Returns false if one is already
-    /// running.
-    fn start(&mut self) -> bool {
-        if self.running {
-            return false;
-        }
-        self.running = true;
-        let (dir, sender) = (self.dir.clone(), self.sender.clone());
-        thread::spawn(move || {
-            let _ = sender.send(sync::run(&dir, false));
-        });
-        true
-    }
-
-    /// The result of a finished sync, if any. Also starts the periodic sync
-    /// when it is due.
-    fn poll(&mut self) -> Option<kru::Result<Report>> {
-        if let Ok(result) = self.results.try_recv() {
-            self.running = false;
-            return Some(result);
-        }
-        if self.next_auto.is_some_and(|at| Instant::now() >= at) {
-            self.next_auto = Some(Instant::now() + AUTOSYNC_EVERY);
-            self.start();
-        }
-        None
-    }
-
-    /// Waits for a running sync to finish.
-    fn finish(&mut self) {
-        if self.running {
-            let _ = self.results.recv();
-            self.running = false;
-        }
-    }
-}
 
 /// Opens the TUI and blocks until the user quits.
 /// The terminal is restored even if the loop returns an error.
@@ -162,27 +98,6 @@ fn event_loop(
     Ok(())
 }
 
-/// A one-line summary of a sync for the footer, and whether it failed.
-fn describe(result: kru::Result<Report>) -> (String, bool) {
-    match result {
-        Ok(report) => {
-            let mut message = if report.pulled == 0 && report.pushed == 0 {
-                "Already in sync".to_string()
-            } else {
-                format!("Synced: pulled {}, pushed {}", report.pulled, report.pushed)
-            };
-            if !report.conflicts.is_empty() {
-                message.push_str(&format!(
-                    "; resolved {} conflict(s)",
-                    report.conflicts.len()
-                ));
-            }
-            (message, false)
-        }
-        Err(err) => (format!("Sync failed: {err}"), true),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::app::{Action, App, Focus, Mode};
@@ -210,6 +125,46 @@ mod tests {
             .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    #[test]
+    fn a_adds_subtasks_that_are_listed_under_their_parent() {
+        let dir = std::env::temp_dir().join(format!("kru-tui-{}", uuid::Uuid::new_v4()));
+        let mut store = Store::open(&dir).unwrap();
+        store.add_bucket("home").unwrap();
+        store.add_task(None, Task::new("Paint")).unwrap();
+        store.add_task(None, Task::new("Milk")).unwrap();
+        let mut app = App::new(store);
+
+        // On the task, then on the new subtask: both go to the same task.
+        for description in ["Buy paint", "Sand walls"] {
+            press(&mut app, KeyCode::Char('A'));
+            type_text(&mut app, description);
+        }
+        let shown = screen(&app);
+        let at = |text: &str| {
+            shown
+                .find(text)
+                .unwrap_or_else(|| panic!("{text}: {shown}"))
+        };
+        assert!(at("Paint (0/2)") < at("└ Buy paint"));
+        assert!(at("└ Buy paint") < at("└ Sand walls"));
+        assert!(at("└ Sand walls") < at("Milk"));
+
+        // Finishing or removing the task includes them, and says so.
+        app.update(Action::Up);
+        app.update(Action::Up);
+        press(&mut app, KeyCode::Char('x'));
+        assert!(screen(&app).contains("[ ] #3 Buy paint"));
+        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Char('r'));
+        assert!(screen(&app).contains("and its 2 subtask(s)?"));
+        press(&mut app, KeyCode::Char('n'));
+        press(&mut app, KeyCode::Char(' '));
+        assert!(screen(&app).contains("with its 2 open subtask(s)?"));
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!((app.open_tasks().len(), app.done_tasks().len()), (1, 3));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Feeds a key through the same mapping the event loop uses.

@@ -28,7 +28,7 @@ mod privacy;
 mod task;
 mod tombstones;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use jiff::SignedDuration;
@@ -70,6 +70,66 @@ pub struct Entry<'a> {
     pub num: usize,
     pub bucket: &'a Bucket,
     pub task: &'a Task,
+}
+
+impl<'a> Entry<'a> {
+    /// The task this one is a subtask of, if it is one.
+    pub fn parent(&self) -> Option<&'a Task> {
+        self.bucket.parent_of(self.task)
+    }
+
+    /// This task's subtasks, in creation order.
+    pub fn subtasks(&self) -> impl Iterator<Item = &'a Task> {
+        self.bucket.subtasks(self.task.header.id)
+    }
+
+    /// How many of this task's subtasks are done, and how many there are.
+    pub fn progress(&self) -> (usize, usize) {
+        let done = self.subtasks().filter(|task| task.is_done()).count();
+        (done, self.subtasks().count())
+    }
+
+    /// The task as a line of its parent's checklist: `[x] #3 Buy paint`.
+    pub fn checklist_line(&self) -> String {
+        let mark = if self.task.is_done() { "x" } else { " " };
+        format!("[{mark}] #{} {}", self.num, self.task.description)
+    }
+
+    /// The description as shown in a list: with the progress of its
+    /// subtasks, and for a subtask, marked as `nested` under its parent or
+    /// naming it.
+    pub fn title(&self, nested: bool) -> String {
+        let description = &self.task.description;
+        match (self.parent(), self.progress()) {
+            (Some(_), _) if nested => format!("└ {description}"),
+            (Some(parent), _) => format!("{description} ‹ {}", parent.description),
+            (None, (_, 0)) => description.clone(),
+            (None, (done, total)) => format!("{description} ({done}/{total})"),
+        }
+    }
+}
+
+/// Puts subtasks right after their parent, keeping the order otherwise.
+/// Each entry comes with whether it is nested that way; a subtask whose
+/// parent isn't in the list stays where it is.
+pub fn nest(entries: Vec<Entry<'_>>) -> Vec<(Entry<'_>, bool)> {
+    let listed: BTreeSet<Uuid> = entries.iter().map(|e| e.task.header.id).collect();
+    let mut nested: BTreeMap<Uuid, Vec<Entry>> = BTreeMap::new();
+    let mut top = Vec::new();
+    for entry in entries {
+        match entry.parent().map(|parent| parent.header.id) {
+            Some(parent) if listed.contains(&parent) => {
+                nested.entry(parent).or_default().push(entry)
+            }
+            _ => top.push(entry),
+        }
+    }
+    top.into_iter()
+        .flat_map(|entry| {
+            let subtasks = nested.remove(&entry.task.header.id).unwrap_or_default();
+            std::iter::once((entry, false)).chain(subtasks.into_iter().map(|e| (e, true)))
+        })
+        .collect()
 }
 
 #[derive(Debug)]

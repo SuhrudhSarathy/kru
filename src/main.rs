@@ -1,7 +1,9 @@
 mod cli;
 mod editor;
+mod syncer;
 mod theme;
 mod tui;
+mod web;
 
 use anyhow::bail;
 use kru::Store;
@@ -28,6 +30,9 @@ fn main() -> anyhow::Result<()> {
     match cli.command {
         // Settings don't need the store, which may be what's misconfigured.
         Some(cli::Command::Config { command }) => cli::config::run(command, cli.json),
+        Some(cli::Command::Serve(_)) if cli.json || cli.unlock => {
+            bail!("`kru serve` takes neither --json nor --unlock; unlock from the browser")
+        }
         Some(command) => {
             let mut store = open()?;
             let changes_data = command.changes_data();

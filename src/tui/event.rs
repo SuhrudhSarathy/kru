@@ -30,6 +30,7 @@ pub fn action_for(key: KeyEvent, mode: &Mode) -> Option<Action> {
             KeyCode::Tab => Action::FocusNext,
             KeyCode::BackTab => Action::FocusPrev,
             KeyCode::Char('a') => Action::Add,
+            KeyCode::Char('A') => Action::AddSubtask,
             KeyCode::Char('e') => Action::Edit,
             KeyCode::Char('r') | KeyCode::Delete => Action::Remove,
             KeyCode::Char('x') => Action::Expand,

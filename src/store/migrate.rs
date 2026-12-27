@@ -30,18 +30,29 @@ pub(crate) enum File {
 type Step = fn(File, &mut Value);
 
 /// The format history, oldest first.
-const STEPS: &[Step] = &[add_task_context, add_task_mdpath, allow_private_buckets];
+const STEPS: &[Step] = &[
+    add_task_context,
+    add_task_mdpath,
+    allow_private_buckets,
+    allow_subtasks,
+];
 
 /// The format this kru reads and writes. Files without a version (written
 /// before versioning) are version 0.
 pub(super) const VERSION: u64 = STEPS.len() as u64;
 
-/// The newest format that changed files other than private buckets. Those
-/// files are written at this version, not [`VERSION`], so a kru that
-/// predates private buckets can still read them (and sync with this device)
-/// until a private bucket is actually created. Raise it when a new step
-/// changes plain files.
+/// The newest format that every file uses. Files are written at this
+/// version, not [`VERSION`], unless they hold something newer, so an older
+/// kru can still read them (and sync with this device) until a private
+/// bucket or a subtask is actually created. Raise it when a new step changes
+/// every file.
 pub(super) const PLAIN_VERSION: u64 = 2;
+
+/// The format that brought private buckets.
+const PRIVATE_VERSION: u64 = 3;
+
+/// The format that brought subtasks.
+const SUBTASKS_VERSION: u64 = 4;
 
 /// The version a file's JSON says it is.
 pub(super) fn version(file: &Value) -> u64 {
@@ -58,13 +69,14 @@ pub(super) fn upgrade(kind: File, file: &mut Value, from: u64) -> bool {
     !steps.is_empty()
 }
 
-/// Stamps a value with the oldest format that can read it (private
-/// buckets need the current one; see [`PLAIN_VERSION`]) and the kru
-/// version that wrote it. The two keys come first so they are easy to spot
+/// Stamps a value with the oldest format that can read it (see
+/// [`PLAIN_VERSION`]) and the kru version that wrote it. The two keys come first so they are easy to spot
 /// in the file.
 pub(super) fn stamp(value: Value) -> Value {
-    let version = if value.get("sealed").is_some() {
-        VERSION
+    let version = if holds_subtasks(&value) {
+        SUBTASKS_VERSION
+    } else if value.get("sealed").is_some() {
+        PRIVATE_VERSION
     } else {
         PLAIN_VERSION
     };
@@ -75,6 +87,15 @@ pub(super) fn stamp(value: Value) -> Value {
         stamped.extend(fields);
     }
     Value::Object(stamped)
+}
+
+/// Whether a file is a bucket with subtasks; private ones say so.
+fn holds_subtasks(file: &Value) -> bool {
+    file.get("subtasks").and_then(Value::as_bool) == Some(true)
+        || file
+            .get("tasks")
+            .and_then(Value::as_object)
+            .is_some_and(|tasks| tasks.values().any(|task| task.get("parent").is_some()))
 }
 
 // --- Steps --------------------------------------------------------------
@@ -112,6 +133,11 @@ fn add_task_mdpath(kind: File, file: &mut Value) {
 /// version stops older kru releases from misreading private ones.
 fn allow_private_buckets(_kind: File, _file: &mut Value) {}
 
+/// 3 → 4: tasks may have a `parent` (they are subtasks of it). Nothing to
+/// change in existing files; the new version stops older kru releases from
+/// dropping it.
+fn allow_subtasks(_kind: File, _file: &mut Value) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,7 +171,11 @@ mod tests {
         // Plain files stay readable by kru releases before private buckets.
         assert_eq!(version(&stamp(json!({ "name": "home" }))), PLAIN_VERSION);
         let private = stamp(json!({ "header": {}, "sealed": {} }));
-        assert_eq!(version(&private), VERSION);
-        const { assert!(PLAIN_VERSION < VERSION) };
+        assert_eq!(version(&private), PRIVATE_VERSION);
+        let tasks = json!({ "a": { "parent": "b" }, "b": {} });
+        assert_eq!(version(&stamp(json!({ "tasks": tasks }))), SUBTASKS_VERSION);
+        let private = stamp(json!({ "header": {}, "sealed": {}, "subtasks": true }));
+        assert_eq!(version(&private), SUBTASKS_VERSION);
+        assert_eq!(SUBTASKS_VERSION, VERSION);
     }
 }

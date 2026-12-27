@@ -2,6 +2,7 @@
 
 use kru::task::Task;
 use kru::utils::due;
+use uuid::Uuid;
 
 use super::confirm::Op;
 use super::text::TextInput;
@@ -13,6 +14,9 @@ pub enum Prompt {
     AddBucket,
     RenameBucket,
     AddTask,
+    AddSubtask {
+        parent: Uuid,
+    },
     MoveTask,
     /// The password of private buckets; typed characters aren't shown.
     Unlock,
@@ -76,20 +80,22 @@ impl App {
             }
             Prompt::AddTask => {
                 if let Some(bucket) = self.selected_bucket().map(|b| b.name.clone()) {
-                    // In the today view, new tasks are due today so they
-                    // show up there.
-                    let mut task = Task::new(text.trim());
-                    if self.today
-                        && let Some(due) = due::parse("today")?
-                    {
-                        task = task.with_due(due);
-                    }
+                    let task = self.new_task(text)?;
                     let id = self.store.add_task(Some(&bucket), task)?;
                     self.focus = Focus::Tasks;
                     self.expanded = None;
                     self.select_task(id);
                     self.commit(format!("Added task to {bucket}"))?;
                 }
+            }
+            Prompt::AddSubtask { parent } => {
+                let task = self.new_task(text)?;
+                let id = self.store.add_subtask(parent, task)?;
+                self.focus = Focus::Tasks;
+                // An expanded parent stays open and shows its new subtask.
+                self.select_task(self.expanded.unwrap_or(id));
+                let parent = self.store.find(parent)?.task.description.clone();
+                self.commit(format!("Added subtask to \"{parent}\""))?;
             }
             Prompt::Unlock => {
                 let opened = self.store.unlock(text)?;
@@ -105,9 +111,28 @@ impl App {
             Prompt::MoveTask => {
                 let (id, label) = self.require_selected()?;
                 let to = self.store.bucket(text)?.name.clone();
-                self.confirm(format!("Move {label} to {to}?"), Op::MoveTask { id, to });
+                let entry = self.store.find(id)?;
+                let alone = if entry.parent().is_some() && entry.bucket.name != to {
+                    " It will no longer be a subtask."
+                } else {
+                    ""
+                };
+                self.confirm(
+                    format!("Move {label} to {to}?{alone}"),
+                    Op::MoveTask { id, to },
+                );
             }
         }
         Ok(())
+    }
+
+    /// A task described by `text`. In the today view, new tasks are due
+    /// today so they show up there.
+    fn new_task(&self, text: &str) -> Result<Task> {
+        let task = Task::new(text.trim());
+        Ok(match due::parse("today")? {
+            Some(due) if self.today => task.with_due(due),
+            _ => task,
+        })
     }
 }

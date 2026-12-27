@@ -99,7 +99,8 @@ impl Store {
     }
 
     /// Deletes done tasks completed more than `retention` ago, with their
-    /// markdown files. Returns the number of tasks deleted.
+    /// markdown files. A task goes together with its subtasks, once they are
+    /// all done. Returns the number of tasks deleted.
     pub fn prune(&mut self, retention: SignedDuration) -> usize {
         let cutoff = Timestamp::now()
             .checked_sub(retention)
@@ -111,14 +112,16 @@ impl Store {
                     .task
                     .time_completed
                     .unwrap_or(e.task.header.time_last_edited);
-                e.task.is_done() && completed < cutoff
+                let unfinished = e.subtasks().any(|task| !task.is_done());
+                e.task.is_done() && completed < cutoff && e.parent().is_none() && !unfinished
             })
             .map(|e| e.task.header.id)
             .collect();
-        for &id in &expired {
+        let before = self.entries().count();
+        for id in expired {
             let _ = self.remove_task(id);
         }
-        expired.len()
+        before - self.entries().count()
     }
 }
 

@@ -173,7 +173,8 @@ impl App {
             edits,
             close: false,
         };
-        self.confirm(format!("{label}: {summary}?"), op);
+        let with = self.finishes_with(id, &changes);
+        self.confirm(format!("{label}: {summary}{with}?"), op);
         Ok(())
     }
 
@@ -236,13 +237,32 @@ impl App {
             }
             return Ok(());
         }
+        let editor_id = editor.id;
         let op = Op::EditTask {
             id: editor.id,
             edits: editor.draft,
             close: editor.close_after,
         };
-        self.confirm(format!("Save {label}? {}", summarize(&changes)), op);
+        let with = self.finishes_with(editor_id, &changes);
+        self.confirm(format!("Save {label}? {}{with}", summarize(&changes)), op);
         Ok(())
+    }
+
+    /// What else `changes` to task `id` do, for its confirmation: finishing a
+    /// task finishes its subtasks.
+    fn finishes_with(&self, id: Uuid, changes: &[Change]) -> String {
+        let finishes = changes
+            .iter()
+            .any(|change| change.key == "status" && change.to.short() == "done");
+        let open = self
+            .store
+            .find(id)
+            .map_or(0, |e| e.subtasks().filter(|t| !t.is_done()).count());
+        if finishes && open > 0 {
+            format!(", with its {open} open subtask(s)")
+        } else {
+            String::new()
+        }
     }
 
     /// The target task's field `key`, if it exists and is editable.

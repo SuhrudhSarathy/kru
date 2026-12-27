@@ -127,9 +127,10 @@ main { flex: 1; min-height: 0; display: grid; }
   user-select: none;
 }
 .row .description { overflow-wrap: anywhere; }
-.row.is-done .description { color: var(--muted); text-decoration: line-through; }
+.row.is-done .text { color: var(--muted); text-decoration: line-through; }
 .row.selected { background: var(--raised); }
 .row.selected .check { color: var(--cyan); }
+.row.nested .check { margin-left: 24px; }
 .columns { display: none; }
 
 .bucket .open { display: flex; align-items: center; gap: 8px; padding-left: 16px; }
@@ -173,6 +174,9 @@ footer { border-top: 1px solid var(--line); background: var(--surface); }
   .row .meta { display: contents; }
   .row .meta > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .columns { padding: 6px 12px 6px 48px; color: var(--muted); }
+  /* Columns stay aligned: only the description is indented. */
+  .row.nested .check { margin-left: 0; }
+  .row.nested .text::before { content: "└ "; color: var(--muted); }
 }
 
 /* Tablets and computers: the TUI's three bordered panes. */
@@ -223,6 +227,11 @@ dialog .stack { display: flex; flex-direction: column; gap: 8px; }
 dialog .stack button { text-align: left; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > label, .field > .label { color: var(--muted); font-size: 13px; }
+.field .row { border-color: var(--line); }
+.field .row .check { width: 40px; text-align: left; }
+.field .link { overflow-wrap: anywhere; text-align: left; }
+.adder { display: flex; gap: 8px; }
+.adder input { flex: 1; min-width: 0; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; }
 .choices label { position: relative; flex: 1; }
 .choices input { position: absolute; inset: 0; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }

@@ -659,9 +659,18 @@ mod tests {
         let store = Store::open(&client.dir).unwrap();
         assert!(store.entry(1).unwrap().task.is_done());
 
+        // A new subtask reopens the task, and is removed with it.
+        let add = json!({ "op": "add_subtask", "parent": id, "description": "Find a jug" });
+        let (_, state) = client.post("/api/do", add);
+        assert_eq!(state["done"], json!([]));
+        let subtask = &state["open"][1];
+        assert_eq!(subtask["parent"], id);
+        let deeper = json!({ "op": "add_subtask", "parent": subtask["id"], "description": "x" });
+        assert_eq!(client.post("/api/do", deeper).0, StatusCode::BAD_REQUEST);
+
         let remove = json!({ "op": "remove_tasks", "ids": [id] });
         let (_, state) = client.post("/api/do", remove);
-        assert_eq!(state["done"], json!([]));
+        assert_eq!(state["open"], json!([]));
     }
 
     #[test]

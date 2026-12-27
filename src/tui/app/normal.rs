@@ -55,6 +55,7 @@ impl App {
 
             Action::Edit
             | Action::Add
+            | Action::AddSubtask
             | Action::Remove
             | Action::ToggleDone
             | Action::CycleStatus
@@ -74,6 +75,7 @@ impl App {
             }
             Action::UseBucket => self.error("u works in the buckets pane (press h)"),
             Action::Add
+            | Action::AddSubtask
             | Action::Edit
             | Action::Remove
             | Action::ToggleDone
@@ -162,6 +164,10 @@ impl App {
                 self.error("Create a bucket first: press h, then a")
             }
             Action::Add => self.prompt(Prompt::AddTask, String::new()),
+            Action::AddSubtask => {
+                let parent = self.require_parent()?;
+                self.prompt(Prompt::AddSubtask { parent }, String::new());
+            }
             Action::Edit => self.open_editor(None, false)?,
             Action::EditDue => self.open_editor(Some("due"), true)?,
             Action::CycleStatus => self.open_editor(Some("status"), false)?,
@@ -185,7 +191,11 @@ impl App {
             }
             Action::Remove => {
                 let (id, label) = self.require_selected()?;
-                self.confirm(format!("Remove {label}?"), Op::RemoveTask { id });
+                let subtasks = match self.store.find(id)?.subtasks().count() {
+                    0 => String::new(),
+                    n => format!(" and its {n} subtask(s)"),
+                };
+                self.confirm(format!("Remove {label}{subtasks}?"), Op::RemoveTask { id });
             }
             _ => {}
         }

@@ -1,7 +1,7 @@
 use uuid::Uuid;
 
 use super::{Entry, Store};
-use crate::task::{Change, Task};
+use crate::task::{Change, Status, Task};
 use crate::utils::error::{Error, Result};
 use crate::utils::sanitize;
 
@@ -82,12 +82,30 @@ impl Store {
         Ok(bucket.add(task))
     }
 
+    /// Adds a subtask to task `parent`, in the same bucket. Subtasks are one
+    /// level deep: fails if `parent` is a subtask itself. A parent that was
+    /// done is reopened, since there is something left to do.
+    pub fn add_subtask(&mut self, parent: Uuid, mut task: Task) -> Result<Uuid> {
+        let entry = self.find(parent)?;
+        if entry.parent().is_some() {
+            return Err(Error::NestedSubtask(entry.task.description.clone()));
+        }
+        let bucket = entry.bucket.name.clone();
+        task.parent = Some(parent);
+        let id = self.add_task(Some(&bucket), task)?;
+        self.settle_status(id)?;
+        Ok(id)
+    }
+
     /// Edits a task's fields from user input, given as `(field key, input)`
     /// pairs such as `("due", "fri")` (see [`Task::set`]).
     ///
     /// All or nothing: if any input is invalid, nothing changes. Returns the
     /// fields that actually changed; if none did, the task is left alone
     /// (its edited time included).
+    ///
+    /// Finishing a task finishes its subtasks, and reopening a subtask
+    /// reopens its parent.
     pub fn edit_task<K, V>(&mut self, id: Uuid, edits: &[(K, V)]) -> Result<Vec<Change>>
     where
         K: AsRef<str>,
@@ -98,7 +116,30 @@ impl Store {
             edited.header = edited.header.update_edited();
             *self.task_mut(id)? = edited;
         }
+        if changes.iter().any(|change| change.key == "status") {
+            self.settle_status(id)?;
+        }
         Ok(changes)
+    }
+
+    /// Brings a task's subtasks and parent in line with its status: a done
+    /// task has no open subtasks.
+    fn settle_status(&mut self, id: Uuid) -> Result<()> {
+        let entry = self.find(id)?;
+        let (others, status): (Vec<&Task>, Status) = if entry.task.is_done() {
+            (entry.subtasks().collect(), Status::Done)
+        } else {
+            (entry.parent().into_iter().collect(), Status::ToDo)
+        };
+        let others: Vec<Uuid> = others
+            .into_iter()
+            .filter(|task| task.is_done() != (status == Status::Done))
+            .map(|task| task.header.id)
+            .collect();
+        for other in others {
+            self.task_mut(other)?.set_status(status);
+        }
+        Ok(())
     }
 
     /// What [`Store::edit_task`] would change, without changing anything.
@@ -127,11 +168,20 @@ impl Store {
         Ok((edited, changes))
     }
 
-    /// Moves a task into another bucket. This renumbers tasks.
+    /// Moves a task into another bucket, with its subtasks. A subtask moved
+    /// away from its parent becomes a task of its own. This renumbers tasks.
     pub fn move_task(&mut self, id: Uuid, to_bucket: &str) -> Result<()> {
         let to = self.bucket_id(to_bucket)?;
         let from = self.bucket_of(id)?;
-        if from != to {
+        if from == to {
+            return Ok(());
+        }
+        let subtasks: Vec<Uuid> = self.buckets[&from]
+            .subtasks(id)
+            .map(|task| task.header.id)
+            .collect();
+        self.task_mut(id)?.parent = None;
+        for id in std::iter::once(id).chain(subtasks) {
             // Notes travel with the task: into a private bucket's encrypted
             // notes, or back out to a file.
             let notes = self.take_notes(id)?;
@@ -144,13 +194,38 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes a task and returns it. This renumbers tasks.
+    /// Deletes a task, with its subtasks, and returns it. This renumbers
+    /// tasks.
     pub fn remove_task(&mut self, id: Uuid) -> Result<Task> {
         let from = self.bucket_of(id)?;
+        let subtasks: Vec<Uuid> = self.buckets[&from]
+            .subtasks(id)
+            .map(|task| task.header.id)
+            .collect();
+        for subtask in subtasks {
+            self.remove_task(subtask)?;
+        }
         let task = self.buckets.get_mut(&from).unwrap().remove(id).unwrap();
         self.delete_md_of(&task);
         self.tombstones.tasks.insert(id, jiff::Timestamp::now());
         Ok(task)
+    }
+
+    /// Deletes several tasks, which may include a task and its subtasks.
+    /// Fails before deleting anything if one doesn't exist. Returns how many
+    /// were deleted, subtasks included.
+    pub fn remove_tasks(&mut self, ids: &[Uuid]) -> Result<usize> {
+        for id in ids {
+            self.find(*id)?;
+        }
+        let before = self.entries().count();
+        for id in ids {
+            // It may have gone with its parent.
+            if self.find(*id).is_ok() {
+                self.remove_task(*id)?;
+            }
+        }
+        Ok(before - self.entries().count())
     }
 
     /// Id of the bucket containing the task.
@@ -173,6 +248,91 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    /// `home` with "paint" and its subtasks "buy" and "sand", then "milk";
+    /// and an empty bucket `work`.
+    fn with_subtasks(dir: &TempDir) -> (Store, [Uuid; 4]) {
+        let mut store = Store::open(&dir.0).unwrap();
+        store.add_bucket("home").unwrap();
+        store.add_bucket("work").unwrap();
+        let paint = store.add_task(None, Task::new("paint")).unwrap();
+        let milk = store.add_task(None, Task::new("milk")).unwrap();
+        let buy = store.add_subtask(paint, Task::new("buy")).unwrap();
+        let sand = store.add_subtask(paint, Task::new("sand")).unwrap();
+        (store, [paint, buy, sand, milk])
+    }
+
+    #[test]
+    fn subtasks_are_one_level_deep_and_listed_under_their_parent() {
+        let dir = TempDir::new();
+        let (mut store, [paint, buy, _, _]) = with_subtasks(&dir);
+        assert!(matches!(
+            store.add_subtask(buy, Task::new("deeper")),
+            Err(Error::NestedSubtask(_))
+        ));
+        store.save().unwrap();
+        store.refresh().unwrap();
+        assert_eq!(store.find(paint).unwrap().progress(), (0, 2));
+
+        let titles = |store: &Store| -> Vec<String> {
+            crate::store::nest(store.entries().filter(|e| !e.task.is_done()).collect())
+                .iter()
+                .map(|(entry, nested)| entry.title(*nested))
+                .collect()
+        };
+        assert_eq!(titles(&store), ["paint (0/2)", "└ buy", "└ sand", "milk"]);
+        store.edit_task(buy, &[("status", "done")]).unwrap();
+        assert_eq!(titles(&store), ["paint (1/2)", "└ sand", "milk"]);
+        assert_eq!(store.find(buy).unwrap().title(false), "buy ‹ paint");
+    }
+
+    #[test]
+    fn a_done_task_has_no_open_subtasks() {
+        let dir = TempDir::new();
+        let (mut store, [paint, buy, sand, milk]) = with_subtasks(&dir);
+        let done = |store: &Store, id| store.find(id).unwrap().task.is_done();
+        store.edit_task(paint, &[("status", "done")]).unwrap();
+        assert!(done(&store, buy) && done(&store, sand) && !done(&store, milk));
+
+        store.edit_task(buy, &[("status", "in-progress")]).unwrap();
+        assert!(!done(&store, paint) && done(&store, sand));
+
+        store.edit_task(paint, &[("status", "done")]).unwrap();
+        store.add_subtask(paint, Task::new("clean up")).unwrap();
+        assert!(!done(&store, paint));
+    }
+
+    #[test]
+    fn subtasks_move_and_go_with_their_parent() {
+        let dir = TempDir::new();
+        let (mut store, [paint, buy, sand, milk]) = with_subtasks(&dir);
+        store.write_notes(buy, "blue").unwrap();
+        store.move_task(paint, "work").unwrap();
+        let entry = store.find(buy).unwrap();
+        assert_eq!(entry.bucket.name, "work");
+        assert_eq!(entry.parent().unwrap().header.id, paint);
+        assert_eq!(store.read_notes(buy).unwrap().as_deref(), Some("blue"));
+
+        store.move_task(buy, "home").unwrap();
+        assert!(store.find(buy).unwrap().parent().is_none());
+
+        assert_eq!(store.remove_tasks(&[paint, sand]).unwrap(), 2);
+        store.save().unwrap();
+        store.refresh().unwrap();
+        assert_eq!(store.entries().count(), 2);
+        assert!(store.find(milk).is_ok());
+    }
+
+    #[test]
+    fn done_subtasks_are_pruned_only_with_their_parent() {
+        let dir = TempDir::new();
+        let (mut store, [paint, buy, _, _]) = with_subtasks(&dir);
+        let now = jiff::SignedDuration::from_secs(-1);
+        store.edit_task(buy, &[("status", "done")]).unwrap();
+        assert_eq!(store.prune(now), 0);
+        store.edit_task(paint, &[("status", "done")]).unwrap();
+        assert_eq!(store.prune(now), 3);
+    }
+
     use super::*;
     use crate::store::test_util::TempDir;
     use crate::task::Priority;

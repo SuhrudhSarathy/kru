@@ -118,11 +118,9 @@ impl App {
                 self.commit(format!("Moved {} tasks to {to}", ids.len()))
             }
             Op::RemoveTasks { ids } => {
-                for id in &ids {
-                    self.store.remove_task(*id)?;
-                }
+                let removed = self.store.remove_tasks(&ids)?;
                 self.anchor = None;
-                self.commit(format!("Removed {} tasks", ids.len()))
+                self.commit(format!("Removed {removed} tasks"))
             }
             Op::RemoveBucket { name } => {
                 self.store.remove_bucket(&name, true)?;

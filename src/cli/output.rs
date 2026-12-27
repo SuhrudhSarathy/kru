@@ -6,15 +6,17 @@
 
 use comfy_table::{Attribute, Cell, ContentArrangement, Table, presets};
 use jiff::Timestamp;
+use kru::store::nest;
 use kru::task::{Field, Tone, field};
 use kru::{Entry, Store};
 
 use crate::theme;
 
 /// Prints tasks as a table: number, bucket, every listed field, then the
-/// description. Done tasks are dimmed.
-pub fn print_tasks(entries: &[Entry]) {
-    let fields: Vec<Vec<Field>> = entries.iter().map(|e| e.task.fields()).collect();
+/// description. Subtasks come after their parent. Done tasks are dimmed.
+pub fn print_tasks(entries: Vec<Entry>) {
+    let entries = nest(entries);
+    let fields: Vec<Vec<Field>> = entries.iter().map(|(e, _)| e.task.fields()).collect();
     let columns = field::list_columns(&fields);
 
     let mut header = vec!["#", "Bucket"];
@@ -22,7 +24,7 @@ pub fn print_tasks(entries: &[Entry]) {
     header.push("Description");
     let mut table = new_table(&header);
 
-    for (entry, fields) in entries.iter().zip(&fields) {
+    for ((entry, nested), fields) in entries.iter().zip(&fields) {
         let mut row = vec![
             Cell::new(entry.num).fg(theme::NUMBER.into()),
             Cell::new(&entry.bucket.name),
@@ -31,7 +33,7 @@ pub fn print_tasks(entries: &[Entry]) {
             let field = &fields[i];
             toned(Cell::new(field.value.short()), field.tone)
         }));
-        row.push(Cell::new(&entry.task.description));
+        row.push(Cell::new(entry.title(*nested)));
         if entry.task.is_done() {
             row = row
                 .into_iter()
@@ -43,8 +45,9 @@ pub fn print_tasks(entries: &[Entry]) {
     println!("{table}");
 }
 
-/// Prints the description, the bucket and every detail field of one task.
-pub fn print_task_details(entry: &Entry) {
+/// Prints the description, the bucket and every detail field of one task,
+/// then its subtasks.
+pub fn print_task_details(store: &Store, entry: &Entry) {
     let now = Timestamp::now();
     println!("#{}  {}", entry.num, entry.task.description);
 
@@ -55,7 +58,20 @@ pub fn print_task_details(entry: &Entry) {
         .into_iter()
         .filter(|field| field.in_detail)
         .map(|field| (field.label, field.value.long(now)));
-    let rows: Vec<_> = std::iter::once(bucket).chain(fields).collect();
+    let parent = entry
+        .parent()
+        .map(|parent| ("Subtask of", parent.description.clone()));
+    let subtasks: Vec<String> = entry
+        .subtasks()
+        .filter_map(|task| store.find(task.header.id).ok())
+        .map(|entry| entry.checklist_line())
+        .collect();
+    let subtasks = (!subtasks.is_empty()).then(|| ("Subtasks", subtasks.join("\n")));
+    let rows: Vec<_> = std::iter::once(bucket)
+        .chain(parent)
+        .chain(fields)
+        .chain(subtasks)
+        .collect();
 
     // Multi-line values (like context) continue under the value.
     let width = rows.iter().map(|(label, _)| label.len()).max().unwrap_or(0);

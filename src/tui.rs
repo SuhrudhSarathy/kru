@@ -127,6 +127,46 @@ mod tests {
             .join("\n")
     }
 
+    #[test]
+    fn a_adds_subtasks_that_are_listed_under_their_parent() {
+        let dir = std::env::temp_dir().join(format!("kru-tui-{}", uuid::Uuid::new_v4()));
+        let mut store = Store::open(&dir).unwrap();
+        store.add_bucket("home").unwrap();
+        store.add_task(None, Task::new("Paint")).unwrap();
+        store.add_task(None, Task::new("Milk")).unwrap();
+        let mut app = App::new(store);
+
+        // On the task, then on the new subtask: both go to the same task.
+        for description in ["Buy paint", "Sand walls"] {
+            press(&mut app, KeyCode::Char('A'));
+            type_text(&mut app, description);
+        }
+        let shown = screen(&app);
+        let at = |text: &str| {
+            shown
+                .find(text)
+                .unwrap_or_else(|| panic!("{text}: {shown}"))
+        };
+        assert!(at("Paint (0/2)") < at("└ Buy paint"));
+        assert!(at("└ Buy paint") < at("└ Sand walls"));
+        assert!(at("└ Sand walls") < at("Milk"));
+
+        // Finishing or removing the task includes them, and says so.
+        app.update(Action::Up);
+        app.update(Action::Up);
+        press(&mut app, KeyCode::Char('x'));
+        assert!(screen(&app).contains("[ ] #3 Buy paint"));
+        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Char('r'));
+        assert!(screen(&app).contains("and its 2 subtask(s)?"));
+        press(&mut app, KeyCode::Char('n'));
+        press(&mut app, KeyCode::Char(' '));
+        assert!(screen(&app).contains("with its 2 open subtask(s)?"));
+        press(&mut app, KeyCode::Char('y'));
+        assert_eq!((app.open_tasks().len(), app.done_tasks().len()), (1, 3));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Feeds a key through the same mapping the event loop uses.
     fn press(app: &mut App, code: KeyCode) {
         if let Some(action) = event::action_for(KeyEvent::from(code), &app.mode) {

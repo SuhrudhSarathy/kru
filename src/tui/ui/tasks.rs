@@ -126,6 +126,7 @@ fn task_table(
     let used = widths.iter().sum::<u16>() + COLUMN_SPACING * widths.len() as u16;
     let description_width = usize::from(width.saturating_sub(used)).max(1);
 
+    let listed: Vec<_> = entries.iter().map(|e| e.task.header.id).collect();
     let rows: Vec<Row> = entries
         .iter()
         .zip(&fields)
@@ -139,8 +140,10 @@ fn task_table(
                 let field = &fields[i];
                 cells.push(Cell::from(field.value.short()).style(style::tone(field.tone)));
             }
-            let (description, height) =
-                description_cell(&entry.task.description, description_width);
+            let nested = entry
+                .parent()
+                .is_some_and(|parent| listed.contains(&parent.header.id));
+            let (description, height) = description_cell(&entry.title(nested), description_width);
             cells.push(description);
 
             let mut row = Row::new(cells).height(height);

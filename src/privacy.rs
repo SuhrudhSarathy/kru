@@ -5,7 +5,8 @@
 //! XChaCha20-Poly1305 under a fresh random nonce each time it's sealed, with
 //! the bucket id as associated data, so a sealed bucket can't be passed off
 //! as another. Only the header (id and times) stays readable, so syncing can
-//! still tell which version of a bucket is newer.
+//! still tell which version of a bucket is newer, and whether there are
+//! subtasks.
 //!
 //! There is no way back from a forgotten password: the tasks can't be
 //! decrypted without it.
@@ -58,6 +59,11 @@ impl Kdf {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sealed {
     pub header: Header,
+    /// Whether the bucket holds subtasks, so that a kru that doesn't know
+    /// them leaves it alone instead of dropping them (see
+    /// [`crate::store`]'s file versions).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub subtasks: bool,
     pub sealed: Ciphertext,
 }
 
@@ -127,6 +133,7 @@ pub fn seal(bucket: &Bucket, key: &Key) -> Result<Sealed> {
         .map_err(|_| crypto("encryption failed"))?;
     Ok(Sealed {
         header: bucket.header,
+        subtasks: bucket.has_subtasks(),
         sealed: Ciphertext {
             kdf: key.kdf.clone(),
             nonce: hex(&nonce),

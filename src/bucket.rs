@@ -84,6 +84,21 @@ impl Bucket {
         self.iter().filter(|t| !t.is_done()).count()
     }
 
+    /// The task that `task` is a subtask of, if it is one.
+    pub fn parent_of(&self, task: &Task) -> Option<&Task> {
+        self.get(task.parent?)
+    }
+
+    /// The subtasks of task `id`, in creation order.
+    pub fn subtasks(&self, id: Uuid) -> impl Iterator<Item = &Task> {
+        self.iter().filter(move |task| task.parent == Some(id))
+    }
+
+    /// Whether any task here is a subtask.
+    pub(crate) fn has_subtasks(&self) -> bool {
+        self.iter().any(|task| task.parent.is_some())
+    }
+
     /// All tasks, in creation order.
     pub fn iter(&self) -> impl Iterator<Item = &Task> {
         self.tasks.values()

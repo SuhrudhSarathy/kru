@@ -26,6 +26,7 @@ kru sync status     <span class="c"># remote, last sync, local changes, ahead/be
 <li>If the <b>same field</b> changed on both, the <b>later edit wins</b>.</li>
 <li>An edit made <i>after</i> a delete elsewhere keeps the task; a delete made after an edit removes it.</li>
 <li>Buckets with the same name are merged.</li>
+<li>A <a href="tasks.html#subtasks">subtask</a> follows its parent to another bucket, and becomes a task of its own if the parent was deleted elsewhere.</li>
 <li>Markdown notes merge as text. If both devices changed the same lines, the more recently committed file wins.</li></ul>
 <p>Each decision is reported, e.g. <code>priority: kept high over low</code>. Nothing is silently lost: git history keeps every version.</p>
 <div class="note"><p>Task <b>numbers</b> differ between devices and can shift after a sync. Ids are the same everywhere.</p></div>

@@ -184,11 +184,21 @@ const bucketById = (id) => data.buckets.find((bucket) => bucket.id === id);
 const taskById = (id) => [...data.open, ...data.done].find((task) => task.id === id);
 const field = (task, key) => task.fields.find((f) => f.key === key);
 
+const subtasksOf = (task) => [...data.open, ...data.done].filter((other) => other.parent === task.id)
+  .sort((a, b) => a.num - b.num);
+
 /** The tasks listed in a pane. */
 function tasksIn(pane) {
-  if (pane === "done") return data.done;
-  if (view.today) return data.open.filter((task) => task.today);
-  return data.open.filter((task) => task.bucket === view.bucket);
+  if (pane === "done") return nest(data.done);
+  if (view.today) return nest(data.open.filter((task) => task.today));
+  return nest(data.open.filter((task) => task.bucket === view.bucket));
+}
+
+/** Puts subtasks right after their parent, if that is listed too. */
+function nest(tasks) {
+  const listed = new Set(ids(tasks));
+  return tasks.filter((task) => !listed.has(task.parent))
+    .flatMap((task) => [task, ...tasks.filter((other) => other.parent === task.id)]);
 }
 
 const shownTasks = () => (view.focus === "buckets" ? [] : tasksIn(view.focus));
@@ -222,6 +232,7 @@ function show(next) {
     view.selected = new Set([...view.selected].filter((id) => shown.has(id)));
   }
   draw();
+  redrawDialog?.();
   if (wasSyncing && !data.sync.running && data.sync.message) {
     say(data.sync.message, { error: data.sync.failed });
   }
@@ -303,7 +314,7 @@ function drawTasks() {
 }
 
 function drawDone() {
-  drawPane("done", `Done · all buckets (${data.done.length})`, data.done, true, "Nothing done yet.");
+  drawPane("done", `Done · all buckets (${data.done.length})`, tasksIn("done"), true, "Nothing done yet.");
 }
 
 function drawPane(name, title, tasks, withBucket, empty, extra) {
@@ -320,13 +331,14 @@ function drawPane(name, title, tasks, withBucket, empty, extra) {
     return;
   }
 
-  const listed = tasks[0].fields.filter((f) => f.listed).map((f) => f.key);
+  const listed = new Set(ids(tasks));
+  const columns = tasks[0].fields.filter((f) => f.listed).map((f) => f.key);
   const cells = (task) => [
     [String(task.num), "tone-info"],
     ...(withBucket ? [[bucketById(task.bucket)?.name ?? "", ""]] : []),
-    ...listed.map((key) => [field(task, key).short, `tone-${field(task, key).tone}`]),
+    ...columns.map((key) => [field(task, key).short, `tone-${field(task, key).tone}`]),
   ];
-  const labels = ["#", ...(withBucket ? ["Bucket"] : []), ...listed.map((key) => field(tasks[0], key).label)];
+  const labels = ["#", ...(withBucket ? ["Bucket"] : []), ...columns.map((key) => field(tasks[0], key).label)];
   const rows = tasks.map((task) => [task, cells(task)]);
   // On wide screens the cells are columns, each as wide as its longest text.
   const widths = labels.map((label, i) =>
@@ -334,18 +346,20 @@ function drawPane(name, title, tasks, withBucket, empty, extra) {
 
   const list = h("div", { className: "scroll" },
     h("div", { className: "columns" }, ...labels.map((label) => h("span", {}, label)), h("span", {}, "Description")),
-    ...rows.map(([task, texts]) => taskRow(name, task, texts, selecting)));
+    ...rows.map(([task, texts]) => taskRow(name, task, texts, selecting, listed.has(task.parent))));
   list.style.setProperty("--columns", widths.map((width) => `${width}ch`).join(" "));
   fill($(name), head, list);
 }
 
-function taskRow(pane, task, cells, selecting) {
+function taskRow(pane, task, cells, selecting, nested) {
   const selected = selecting && view.selected.has(task.id);
   const pick = () => {
     view.selected.has(task.id) ? view.selected.delete(task.id) : view.selected.add(task.id);
     draw();
   };
-  const classes = ["row", task.done && "is-done", selected && "selected", view.cursor[pane] === task.id && "cursor"];
+  const parent = taskById(task.parent);
+  const subtasks = subtasksOf(task);
+  const classes = ["row", nested && "nested", task.done && "is-done", selected && "selected", view.cursor[pane] === task.id && "cursor"];
   return h("div", { className: classes.filter(Boolean).join(" ") },
     h("button", {
       type: "button",
@@ -365,8 +379,13 @@ function taskRow(pane, task, cells, selecting) {
       },
     }, h("div", { className: "body" },
       h("div", { className: "meta" }, ...cells.map(([text, tone]) => h("span", { className: tone }, text))),
-      h("div", { className: "description" }, task.description, task.notes ? h("span", { className: "muted" }, " ≡") : null))));
+      h("div", { className: "description" }, h("span", { className: "text" }, task.description),
+        subtasks.length ? h("span", { className: "muted" }, ` (${progress(subtasks)})`) : null,
+        parent && !nested ? h("span", { className: "muted" }, ` ‹ ${parent.description}`) : null,
+        task.notes ? h("span", { className: "muted" }, " ≡") : null))));
 }
+
+const progress = (subtasks) => `${subtasks.filter((task) => task.done).length}/${subtasks.length}`;
 
 /** Replaces a pane's title while several tasks are being selected. */
 function selectionBar() {
@@ -553,14 +572,33 @@ function addTask() {
   }, { action: "Add", autocapitalize: "sentences", enterKeyHint: "done" });
 }
 
+/** Adds a subtask to the task, or another one next to a subtask. */
+function addSubtask(task) {
+  const parent = taskById(task.parent) ?? task;
+  return prompt(`New subtask of #${parent.num}`, async (description) => {
+    const known = new Set(ids(data.open));
+    await act("do", newSubtask(parent, description));
+    view.focus = "tasks";
+    view.cursor.tasks = data.open.find((other) => !known.has(other.id))?.id ?? view.cursor.tasks;
+    draw();
+  }, { action: "Add", autocapitalize: "sentences", enterKeyHint: "done" });
+}
+
+const newSubtask = (parent, description) =>
+  ({ op: "add_subtask", parent: parent.id, description, edits: view.today ? { due: "today" } : {} });
+
 const ids = (tasks) => tasks.map((task) => task.id);
 
-/** Marks tasks done, or reopens them if they all are. Can be undone. */
+/**
+ * Marks tasks done, or reopens them if they all are. Can be undone, along
+ * with what that did to their subtasks and parents.
+ */
 async function toggleDone(tasks) {
   const status = tasks.every((task) => task.done) ? "todo" : "done";
+  const before = [...new Set(tasks.flatMap((task) => [task, ...subtasksOf(task), taskById(task.parent)]))].filter(Boolean);
   const undo = async () => {
     for (const was of field(tasks[0], "status").options) {
-      const group = tasks.filter((task) => field(task, "status").short === was);
+      const group = before.filter((task) => field(task, "status").short === was);
       if (group.length) await change({ op: "edit_tasks", ids: ids(group), edits: { status: was } });
     }
   };
@@ -575,6 +613,12 @@ async function cyclePriority(tasks) {
 
 const describeTasks = (tasks) => (tasks.length === 1 ? `#${tasks[0].num} "${tasks[0].description}"` : `${tasks.length} tasks`);
 
+/** How many subtasks go along with `tasks`, besides those among them. */
+function andSubtasks(tasks) {
+  const others = tasks.flatMap(subtasksOf).filter((task) => !tasks.includes(task)).length;
+  return others ? ` and ${others} subtask${others === 1 ? "" : "s"}` : "";
+}
+
 async function moveTasks(tasks) {
   const others = data.buckets.filter((bucket) => tasks.some((task) => task.bucket !== bucket.id));
   if (!others.length) return say("There is no other bucket to move to", { error: true });
@@ -585,7 +629,7 @@ async function moveTasks(tasks) {
 }
 
 async function removeTasks(tasks) {
-  if (!await confirm(`Remove ${describeTasks(tasks)}?`, "Remove")) return false;
+  if (!await confirm(`Remove ${describeTasks(tasks)}${andSubtasks(tasks)}?`, "Remove")) return false;
   if (!await change({ op: "remove_tasks", ids: ids(tasks) })) return false;
   stopSelecting();
   return true;
@@ -600,9 +644,13 @@ async function openTask(task, focus) {
   // Only what was changed here is sent, so other devices' edits stay.
   const edits = () => Object.fromEntries([...inputs]
     .filter(([key, read]) => read() !== field(task, key).short).map(([key, read]) => [key, read()]));
-  const changed = () => Object.keys(edits()).length > 0;
+  const parent = taskById(task.parent);
+  const subtasks = parent ? null : subtaskEditor(task);
+  const changed = () => Object.keys(edits()).length > 0 || subtasks?.typed();
   const save = async () => {
-    if (changed()) await act("do", { op: "edit_tasks", ids: [task.id], edits: edits() });
+    // First what was typed as a new subtask, which would reopen a done task.
+    await subtasks?.add();
+    if (Object.keys(edits()).length) await act("do", { op: "edit_tasks", ids: [task.id], edits: edits() });
   };
 
   const next = await dialog({
@@ -622,7 +670,10 @@ async function openTask(task, focus) {
           h("button", { className: "primary" }, "Save")),
         h("div", { className: "content" },
           problem,
+          parent ? h("div", { className: "field" }, h("span", { className: "label" }, "Subtask of"),
+            button(parent.description, then(() => openTask(taskById(parent.id))), { className: "link" })) : null,
           ...editors,
+          subtasks?.draw(then, problem),
           h("div", { className: "buttons" },
             button(task.notes ? "Notes" : "Add notes", then(openNotes)),
             button("Move", then((task) => moveTasks([task]))),
@@ -633,8 +684,53 @@ async function openTask(task, focus) {
     submit: save,
     leaving: () => !changed() || confirm("Discard your changes?", "Discard"),
   });
+  redrawDialog = null;
   const latest = data && taskById(task.id);
   if (latest) next?.(latest);
+}
+
+/** Redraws the parts of the open dialog that show other tasks. */
+let redrawDialog = null;
+
+/** A task's subtasks, which are ticked off and added at once. */
+function subtaskEditor(task) {
+  const input = h("input", {
+    ariaLabel: "New subtask", placeholder: "New subtask", autocomplete: "off",
+    autocapitalize: "sentences", enterKeyHint: "done",
+  });
+  const typed = () => input.value.trim() !== "";
+  const add = async () => {
+    if (!typed()) return;
+    await act("do", newSubtask(task, input.value));
+    input.value = "";
+  };
+  const draw = (then, problem) => {
+    const tryTo = (run) => async () => {
+      problem.textContent = "";
+      await run().catch((err) => { problem.textContent = err.message; });
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing || event.metaKey || event.ctrlKey) return;
+      event.preventDefault();
+      tryTo(add)();
+    });
+    const label = h("span", { className: "label" });
+    const list = h("div", {});
+    redrawDialog = () => {
+      const subtasks = subtasksOf(task);
+      label.textContent = subtasks.length ? `Subtasks (${progress(subtasks)})` : "Subtasks";
+      list.replaceChildren(...subtasks.map((subtask) => h("div", { className: `row${subtask.done ? " is-done" : ""}` },
+        button(subtask.done ? "[x]" : "[ ]", tryTo(() => act("do", {
+          op: "edit_tasks", ids: [subtask.id], edits: { status: subtask.done ? "todo" : "done" },
+        })), { className: "check", ariaLabel: `${subtask.done ? "Reopen" : "Finish"} ${subtask.description}` }),
+        h("button", { type: "button", className: "open", onclick: then(() => openTask(taskById(subtask.id))) },
+          h("span", { className: "description" }, h("span", { className: "text" }, subtask.description))))));
+    };
+    redrawDialog();
+    return h("div", { className: "field" }, label, list,
+      h("div", { className: "adder" }, input, button("Add", tryTo(add))));
+  };
+  return { typed, add, draw };
 }
 
 /** One editable field; `inputs` gets a function reading its value. */
@@ -706,7 +802,7 @@ function keyHints() {
   if (view.selected) return "j/k move · J/K extend · space done/reopen · p priority · m move · r remove · esc clear";
   const everywhere = "t today · P/L unlock/lock · S sync · tab next pane";
   if (view.focus === "buckets") return `j/k move · a add · e rename · r remove · u use · ${everywhere}`;
-  const task = "e edit · o notes · s status · p priority · d due · m move · r remove";
+  const task = "A add subtask · e edit · o notes · s status · p priority · d due · m move · r remove";
   return `j/k move · J/K select · ${view.focus === "tasks" ? "a add · " : ""}space ${view.focus === "tasks" ? "done" : "reopen"} · ${task} · ${everywhere}`;
 }
 
@@ -754,6 +850,7 @@ const everywhereKeys = {
 const bucketKeys = { e: renameBucket, r: removeBucket, Delete: removeBucket, u: activateBucket };
 
 const oneTaskKeys = {
+  A: addSubtask,
   e: openTask, x: openTask, Enter: openTask, o: openNotes,
   s: (task) => openTask(task, "status"),
   d: (task) => openTask(task, "due"),

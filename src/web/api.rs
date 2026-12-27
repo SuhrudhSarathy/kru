@@ -27,6 +27,12 @@ pub enum Op {
         #[serde(default)]
         edits: BTreeMap<String, String>,
     },
+    AddSubtask {
+        parent: Uuid,
+        description: String,
+        #[serde(default)]
+        edits: BTreeMap<String, String>,
+    },
     EditTasks {
         ids: Vec<Uuid>,
         edits: BTreeMap<String, String>,
@@ -88,6 +94,15 @@ fn change(store: &mut Store, op: Op) -> Result<String> {
             store.edit_task(id, &Vec::from_iter(edits))?;
             format!("Added task to {bucket}")
         }
+        Op::AddSubtask {
+            parent,
+            description,
+            edits,
+        } => {
+            let id = store.add_subtask(parent, Task::new(description))?;
+            store.edit_task(id, &Vec::from_iter(edits))?;
+            format!("Added subtask to #{}", store.find(parent)?.num)
+        }
         Op::EditTasks { ids, edits } => {
             let edits = Vec::from_iter(edits);
             let mut changes = Vec::new();
@@ -109,13 +124,10 @@ fn change(store: &mut Store, op: Op) -> Result<String> {
             for id in &ids {
                 store.move_task(*id, &bucket)?;
             }
-            format!("Moved {} to {bucket}", count(&ids))
+            format!("Moved {} to {bucket}", count(ids.len()))
         }
         Op::RemoveTasks { ids } => {
-            for id in &ids {
-                store.remove_task(*id)?;
-            }
-            format!("Removed {}", count(&ids))
+            format!("Removed {}", count(store.remove_tasks(&ids)?))
         }
         Op::WriteNotes { id, text, .. } => {
             store.write_notes(id, &text)?;
@@ -148,8 +160,8 @@ fn bucket_name(store: &Store, id: Uuid) -> Result<String> {
         .ok_or_else(|| Error::BucketNotFound(id.to_string()))
 }
 
-fn count(ids: &[Uuid]) -> String {
-    match ids.len() {
+fn count(tasks: usize) -> String {
+    match tasks {
         1 => "1 task".to_string(),
         n => format!("{n} tasks"),
     }
@@ -198,6 +210,7 @@ fn task(entry: &Entry, now: Timestamp, end_of_day: Timestamp) -> Value {
         "id": entry.task.header.id,
         "num": entry.num,
         "bucket": entry.bucket.header.id,
+        "parent": entry.parent().map(|parent| parent.header.id),
         "description": entry.task.description,
         "done": entry.task.is_done(),
         "today": entry.task.is_due_by(end_of_day),

@@ -25,6 +25,7 @@ strip = true
 [dependencies]
 anyhow = "1.0.104"
 argon2 = "0.6.0"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 chacha20poly1305 = "0.11.0"
 clap = { version = "4.6.7", features = ["derive"] }
 clap_complete = { version = "4.6.11", features = ["unstable-dynamic"] }
@@ -37,4 +38,8 @@ rpassword = "7.5.4"
 serde = {version = "1.0.229", features = ["derive"]}
 serde_json = { version = "1.0.151", features = ["preserve_order"] }
 thiserror = "2.0.21"
+tokio = { version = "1.55.0", default-features = false, features = ["rt", "net", "time", "signal"] }
 uuid = { version = "1.27.0", features = ["v4", "v7", "serde"] }
+
+[dev-dependencies]
+tower = { version = "0.5.3", default-features = false, features = ["util"] }

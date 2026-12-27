@@ -76,6 +76,22 @@ To keep tasks in step across devices, create an empty private git repository
 (e.g. on GitHub) and run `kru sync init <repo-url>` on each device. Syncing
 needs `git` installed.
 
+## On your phone or tablet
+
+`kru serve` puts kru in a browser, over [Tailscale](https://tailscale.com):
+
+1. Install Tailscale on this computer and on the phone, signed in to the
+   same account.
+2. Run `kru serve` here. The first time, it asks you to choose a password.
+3. Open the address it prints (`http://<computer>.<tailnet>.ts.net:5780`) on
+   the phone and sign in. In Safari, Share → **Add to Home Screen** keeps it
+   as an app.
+
+If the store syncs (`kru sync init`), changes made on the phone are pushed to
+your git repository within seconds. To keep the server running in the
+background, change the port or use HTTPS, see
+[Phone & browser](https://suhrudhsarathy.github.io/kru/web.html).
+
 Agents and scripts: see [SKILL.md](SKILL.md).
 
 ## License

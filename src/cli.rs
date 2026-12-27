@@ -8,6 +8,7 @@ mod fields;
 mod json;
 mod output;
 pub mod password;
+mod serve;
 pub mod sync;
 mod task;
 
@@ -64,6 +65,9 @@ pub enum Command {
         #[command(subcommand)]
         command: Option<config::ConfigCommand>,
     },
+
+    /// Serve kru to a browser: use it from your phone or tablet, over Tailscale
+    Serve(serve::ServeArgs),
 }
 
 impl Command {
@@ -74,7 +78,9 @@ impl Command {
             Command::Task(command) => command.changes_data(),
             Command::Bucket(command) => command.changes_data(),
             Command::Prune { .. } => true,
-            Command::Path | Command::Config { .. } | Command::Sync { .. } => false,
+            Command::Path | Command::Config { .. } | Command::Sync { .. } | Command::Serve(_) => {
+                false
+            }
         }
     }
 }
@@ -114,6 +120,7 @@ pub fn run(
         Command::Bucket(command) => bucket::run(command, store, as_json),
         Command::Config { command } => config::run(command, as_json),
         Command::Sync { command } => sync::run(command, store, as_json),
+        Command::Serve(args) => serve::run(args, store),
         Command::Prune { days } => {
             let pruned = store.prune(SignedDuration::from_hours(i64::from(days) * 24));
             store.save()?;

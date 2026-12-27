@@ -14,7 +14,8 @@ agents (LLMs, scripts) driving it from a shell. Humans can read it too.
    is the interface. `--json` works anywhere on the command line
    (`kru task list --json` or `kru --json task list`).
 2. **Never run bare `kru`.** With no command it opens an interactive TUI and
-   blocks. `kru --json` with no command is an error, not the TUI.
+   blocks. `kru --json` with no command is an error, not the TUI. `kru serve`
+   (a web server for people) blocks too.
 3. **Check the exit code.** `0` = success, JSON on stdout. Non-zero = failure,
    nothing on stdout, a one-line message on stderr starting `Error:` (exit
    `1`) or `error:` (exit `2`, bad arguments).

@@ -106,6 +106,29 @@ impl Store {
         self.put_notes(edit.task, text?)
     }
 
+    /// The text of a task's notes, or `None` if it has none.
+    pub fn read_notes(&self, id: Uuid) -> Result<Option<String>> {
+        let entry = self.find(id)?;
+        if entry.task.mdpath.is_none() {
+            return Ok(None);
+        }
+        if self.is_private(entry.bucket.header.id) {
+            return Ok(entry.bucket.notes(id).map(str::to_string));
+        }
+        let path = self.dir.join(notes_path(id));
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(Some(text)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(Error::Io { path, source }),
+        }
+    }
+
+    /// Replaces a task's notes with `text`, attaching them if it had none.
+    /// Call [`Store::save`] to keep them.
+    pub fn write_notes(&mut self, id: Uuid, text: &str) -> Result<()> {
+        self.put_notes(id, text.to_string())
+    }
+
     /// Deletes a task's notes (the file, or the encrypted copy) and detaches
     /// them. Returns whether there were any.
     pub fn remove_md(&mut self, id: Uuid) -> Result<bool> {
@@ -259,6 +282,28 @@ mod tests {
         assert_eq!(store.md_path(id).unwrap(), Some(path.clone()));
         store.remove_task(id).unwrap();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn notes_can_be_read_and_written_as_text() {
+        let dir = TempDir::new();
+        let mut store = Store::open(&dir.0).unwrap();
+        store.add_bucket("home").unwrap();
+        store.add_bucket("diary").unwrap();
+        store
+            .make_private_with("diary", "pw", crate::privacy::tests::cheap_kdf())
+            .unwrap();
+        for bucket in ["home", "diary"] {
+            let id = store.add_task(Some(bucket), Task::new("a")).unwrap();
+            assert_eq!(store.read_notes(id).unwrap(), None);
+            store.write_notes(id, "some *notes*").unwrap();
+            store.save().unwrap();
+            store.refresh().unwrap();
+            let text = store.read_notes(id).unwrap();
+            assert_eq!(text.as_deref(), Some("some *notes*"));
+            let on_disk = dir.0.join(notes_path(id)).exists();
+            assert_eq!(on_disk, bucket == "home", "private notes stay encrypted");
+        }
     }
 
     #[test]

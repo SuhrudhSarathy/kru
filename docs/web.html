@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone & browser · kru</title>
+<meta name="description" content="kru: tasks, organised in buckets. A CLI and terminal UI task manager.">
+<meta property="og:title" content="Phone & browser · kru"><meta property="og:description" content="Tasks, organised in buckets. A CLI and terminal UI task manager."><meta property="og:type" content="website"><meta name="theme-color" content="#121110">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css"><script defer src="script.js"></script></head><body><div class="layout">
+<nav class="side" id="side"><button class="menu" onclick="document.getElementById('side').classList.toggle('open')">Menu</button>
+<a class="brand" href="./">kru<span>कृ</span></a><div class="tag">Tasks, organised in buckets</div>
+<div class="search"><input id="q" type="search" placeholder="Search docs…  ( / )" autocomplete="off"><div id="results"></div></div>
+<div class="links"><a class="l" href="./">Overview</a><div class="grp">Start</div><a class="l" href="install.html">Install</a><a class="l" href="getting-started.html">Getting started</a><div class="grp">Use</div><a class="l" href="guides.html">Workflows</a><a class="l" href="tui.html">Terminal UI</a><a class="l on" href="web.html">Phone & browser</a><a class="l" href="tasks.html">Tasks & fields</a><a class="l" href="buckets.html">Buckets</a><a class="l" href="cli.html">CLI reference</a><div class="grp">Features</div><a class="l" href="private.html">Private buckets</a><a class="l" href="sync.html">Syncing</a><a class="l" href="config.html">Settings & storage</a><a class="l" href="agents.html">Scripts & agents</a><div class="grp">Reference</div><a class="l" href="concepts.html">How it works</a><a class="l" href="library.html">Rust library</a><a class="l" href="faq.html">FAQ & troubleshooting</a><a class="l" href="changelog.html">Changelog</a><div class="grp">Links</div><a class="l" href="https://github.com/SuhrudhSarathy/kru">GitHub ↗</a><a class="l" href="https://github.com/SuhrudhSarathy/kru/releases/latest">Releases ↗</a></div></nav>
+<main><h1>Phone &amp; browser</h1>
+<p class="lead"><code>kru serve</code> puts kru in a browser, so you can use it from your phone or tablet over <a href="https://tailscale.com">Tailscale</a>.</p>
+<p>It runs on a computer that stays on (a laptop, a home server, a Raspberry Pi) and works on that computer's tasks. The page has the TUI's three panes and does what the TUI does, with buttons made for touch. The TUI's keys work too if a keyboard is attached.</p>
+<h2 id="setup">Set it up</h2>
+<ol><li>Install Tailscale on the computer and on your phone or tablet, and sign in to the same account on both.</li>
+<li>On the computer, install kru (<a href="install.html">see Install</a>), then start the server:
+<pre><code>kru serve</code></pre>
+The first time, it asks you to choose a password of at least 8 characters.</li>
+<li>It prints the addresses to use, such as:
+<pre class="term">On your other Tailscale devices, open:
+  http://laptop.tail1234.ts.net:5780
+  http://100.101.102.103:5780</pre></li>
+<li>Open one of them on your phone and sign in.</li>
+<li>To keep it as an app: in Safari on an iPhone or iPad, tap Share, then <b>Add to Home Screen</b>. In Chrome on Android, use the menu's <b>Add to Home screen</b>.</li></ol>
+<h2 id="sync">Syncing to GitHub</h2>
+<p>The server syncs through the same private git repository as the CLI and the TUI. If you haven't set that up, run this once on the computer (<a href="sync.html">more on syncing</a>):</p>
+<pre><code>kru sync init git@github.com:you/my-tasks.git</code></pre>
+<p>While it runs, the server syncs when it starts, a few seconds after a change made in the browser, and every five minutes, whatever <code>autosync</code> is set to. <b>Buckets → Sync</b> syncs at once, and the last result is shown above that button. Git can't ask for a password here, so use an SSH key or a credential helper that works without asking.</p>
+<h2 id="options">Options</h2>
+<table><tr><th>Option</th><th>What it does</th></tr>
+<tr><td><code>-p, --port N</code></td><td>Listen on another port (default 5780)</td></tr>
+<tr><td><code>--host IP</code></td><td>Listen on this address instead of the computer itself and its Tailscale addresses; can be repeated</td></tr>
+<tr><td><code>--set-password</code></td><td>Choose a new password, then start. Restarting signs every browser out.</td></tr></table>
+<h2 id="background">Keep it running</h2>
+<p>Run <code>kru serve</code> once in a terminal first, to choose the password. The examples assume kru is in <code>~/.local/bin</code>; <code>which kru</code> tells you.</p>
+<h3 id="linux">Linux (systemd)</h3>
+<p>Save as <code>~/.config/systemd/user/kru.service</code>:</p>
+<pre><code>[Unit]
+Description=kru in the browser
+
+[Service]
+ExecStart=%h/.local/bin/kru serve
+KillSignal=SIGINT
+Restart=on-failure
+
+[Install]
+WantedBy=default.target</code></pre>
+<pre><code>systemctl --user enable --now kru
+loginctl enable-linger            <span class="c"># keep it running when you're logged out</span>
+journalctl --user -u kru          <span class="c"># what it printed</span></code></pre>
+<h3 id="macos">macOS (launchd)</h3>
+<p>Save as <code>~/Library/LaunchAgents/kru.serve.plist</code>, with your user name in place of <code>YOU</code>:</p>
+<pre><code>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"&gt;
+&lt;plist version="1.0"&gt;&lt;dict&gt;
+  &lt;key&gt;Label&lt;/key&gt;&lt;string&gt;kru.serve&lt;/string&gt;
+  &lt;key&gt;ProgramArguments&lt;/key&gt;
+  &lt;array&gt;&lt;string&gt;/Users/YOU/.local/bin/kru&lt;/string&gt;&lt;string&gt;serve&lt;/string&gt;&lt;/array&gt;
+  &lt;key&gt;EnvironmentVariables&lt;/key&gt;
+  &lt;dict&gt;&lt;key&gt;PATH&lt;/key&gt;&lt;string&gt;/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin&lt;/string&gt;&lt;/dict&gt;
+  &lt;key&gt;RunAtLoad&lt;/key&gt;&lt;true/&gt;
+  &lt;key&gt;KeepAlive&lt;/key&gt;&lt;true/&gt;
+&lt;/dict&gt;&lt;/plist&gt;</code></pre>
+<pre><code>launchctl load ~/Library/LaunchAgents/kru.serve.plist</code></pre>
+<p>A sleeping Mac can't be reached, so turn on "Prevent automatic sleeping" in the Battery or Energy settings if you need kru all the time.</p>
+<h2 id="security">Who can get in</h2>
+<ul><li>The server listens on the computer itself and on its Tailscale addresses only, so devices on your Wi-Fi or the internet can't reach it. Tailscale encrypts the connection.</li>
+<li>Everything needs the password. Only a hash of it (Argon2id) is kept, in <code>web.json</code> next to your <a href="config.html#settings">config file</a>, and it is never synced. After several wrong passwords, signing in pauses for longer and longer.</li>
+<li>A browser stays signed in for 30 days after its last visit, or until you sign out or the server restarts.</li>
+<li><a href="private.html">Private buckets</a> stay locked until you unlock them with their own password. That shows them in that browser only, and they lock again 15 minutes after you leave the page.</li>
+<li>Don't use <code>--host 0.0.0.0</code> on a network you don't trust: there the password would travel unencrypted.</li></ul>
+<h3 id="https">HTTPS</h3>
+<p>Tailscale can put HTTPS in front, with a certificate for the computer's name:</p>
+<pre><code>tailscale serve --bg 5780</code></pre>
+<p>It prints an <code>https://…ts.net</code> address to open instead. <code>tailscale serve reset</code> undoes it.</p>
+<h2 id="problems">If it doesn't open</h2>
+<ul><li>Check that Tailscale is on, on both devices, and that the computer is awake.</li>
+<li>"Tailscale isn't connected" means that <code>tailscale status</code> doesn't work on the computer. kru keeps looking, so it starts listening once Tailscale connects. If the <code>tailscale</code> command isn't available, pass the address yourself: <code>kru serve --host 100.101.102.103</code>.</li>
+<li>"Couldn't listen on" means that something else uses the port, often another <code>kru serve</code>. Stop that, or pick another <code>--port</code>.</li>
+<li>If the computer has a firewall, allow port 5780 on the Tailscale interface.</li></ul><p class="edit"><a href="https://github.com/SuhrudhSarathy/kru/tree/main/docs/web.html">Edit this page on GitHub</a></p><div class="pager"><a href="tui.html">← Terminal UI</a><a href="tasks.html">Tasks & fields →</a></div></main></div></body></html>

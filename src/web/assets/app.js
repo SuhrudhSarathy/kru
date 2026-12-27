@@ -1,4 +1,5 @@
-// kru in the browser: the TUI's panes and keys, made for touch as well.
+// kru in the browser, with the TUI's keys, in two views: a sidebar and a list
+// for tablets and computers, and one pane at a time with tabs for phones.
 //
 // The page holds only view state (what is focused, selected or open). It
 // draws `data`, the server's description of the store, and sends changes to
@@ -10,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 let data = null;
 
 const view = {
-  /** "buckets", "tasks" or "done". Phones show only this pane. */
+  /** "buckets", "tasks" or "done". The phone view shows only this pane. */
   focus: "tasks",
   /** The tasks pane shows tasks due today from every bucket. */
   today: false,
@@ -42,6 +43,38 @@ function h(tag, props = {}, ...children) {
 }
 
 const button = (text, onclick, props = {}) => h("button", { type: "button", onclick, ...props }, text);
+
+/** One of the pictures at the top of index.html. */
+function icon(name, className = "") {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", `icon ${className}`);
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+/** A button with only a picture; its label shows as a tooltip. */
+const iconButton = (name, label, onclick, { className = "", ...props } = {}) => h("button", {
+  type: "button", onclick, title: label, ariaLabel: label, className: `quiet square ${className}`, ...props,
+}, icon(name));
+
+const tick = (on, className = "") => h("span", { className: `tick ${className}${on ? " on" : ""}` }, icon("check"));
+
+// --- The two views
+
+/** Phones, also held sideways. */
+const phoneSized = matchMedia("(max-width: 699px), (max-height: 480px) and (pointer: coarse)");
+const isPhone = () => phoneSized.matches;
+
+function chooseView() {
+  document.documentElement.classList.toggle("phone", isPhone());
+  document.documentElement.classList.toggle("wide", !isPhone());
+  draw();
+}
+
+phoneSized.addEventListener("change", chooseView);
 
 // --- Talking to the server
 
@@ -136,7 +169,9 @@ document.addEventListener("visibilitychange", async () => {
 function showSignIn() {
   data = null;
   document.querySelectorAll("dialog").forEach((dialog) => dialog.remove());
-  for (const id of ["buckets", "tasks", "done"]) $(id).replaceChildren();
+  view.search = view.selected = view.anchor = null;
+  for (const part of document.querySelectorAll("#app :is(.head, .scroll, .account), #tabs, #message")) part.replaceChildren();
+  $("search").value = $("new-task").value = "";
   $("app").hidden = true;
   $("sign-in").hidden = false;
   $("password").focus();
@@ -163,7 +198,7 @@ async function signOut() {
   await refresh();
 }
 
-// --- The footer message
+// --- Messages
 
 let messageTimer = null;
 
@@ -264,122 +299,170 @@ function go(focus, { today, bucket, search } = {}) {
 
 function draw() {
   if (!data) return;
+  // The list the wide view shows next to the buckets.
+  const main = view.focus === "done" ? "done" : "tasks";
+  const adding = !view.selected && !view.search && data.buckets.length > 0;
+  $("app").dataset.main = main;
+  $("app").classList.toggle("adding", adding);
+  $("float").classList.toggle("adding", adding && view.focus === "tasks");
+  const bucket = bucketById(view.bucket);
+  $("new-task").placeholder = `Add a task to ${bucket?.name ?? ""}${view.today ? ", due today" : ""}`;
+  if (document.activeElement !== $("search")) $("search").value = view.search ?? "";
   drawBuckets();
   drawTasks();
   drawDone();
   drawTabs();
-  $("keys").textContent = keyHints();
   for (const pane of document.querySelectorAll(".pane")) {
     pane.classList.toggle("focused", pane.id === view.focus);
   }
 }
 
-/** Replaces a pane's contents, keeping its scroll position. */
-function fill(pane, ...children) {
-  const top = pane.querySelector(".scroll")?.scrollTop ?? 0;
+/** Replaces a pane's heading and list, keeping its scroll position. */
+function fill(pane, head, list) {
+  const scroll = pane.querySelector(".scroll");
+  const top = scroll.scrollTop;
   const shown = pane.dataset.shown;
   pane.dataset.shown = pane.id === "tasks" ? (view.search ?? (view.today ? "today" : view.bucket)) : pane.id;
-  pane.replaceChildren(...children.filter(Boolean));
-  if (shown === pane.dataset.shown) pane.querySelector(".scroll").scrollTop = top;
+  pane.querySelector(".head").replaceChildren(...head.filter(Boolean));
+  scroll.replaceChildren(...list.filter(Boolean));
+  scroll.scrollTop = shown === pane.dataset.shown ? top : 0;
 }
 
+/** A line in the list of buckets. */
+const bucketRow = (picture, name, count, current, onclick, ...extra) =>
+  h("div", { className: `row bucket${current ? " current" : ""}` },
+    h("button", { type: "button", className: "open", onclick, "aria-current": current ? "true" : null },
+      icon(picture), h("span", { className: "name" }, name), ...extra.filter((part) => part?.tagName !== "BUTTON"),
+      h("span", { className: "count" }, count ? String(count) : "")),
+    ...extra.filter((part) => part?.tagName === "BUTTON"));
+
+const dueToday = () => data.open.filter((task) => task.today).length;
+
 function drawBuckets() {
-  const due = data.open.filter((task) => task.today).length;
-  const rows = [
-    h("div", { className: `row bucket${view.today ? " current" : ""}` },
-      h("button", { type: "button", className: "open", onclick: () => go("tasks", { today: true }) },
-        h("span", { className: "marker" }, ""),
-        h("span", { className: "name" }, "Due today"),
-        h("span", { className: "muted" }, `(${due})`))),
-    ...data.buckets.map((bucket) => {
-      const current = !view.today && bucket.id === view.bucket;
-      return h("div", { className: `row bucket${current ? " current cursor" : ""}` },
-        h("button", { type: "button", className: "open", onclick: () => go("tasks", { today: false, bucket: bucket.id }) },
-          h("span", { className: "marker", title: bucket.active ? "Active bucket" : "" }, bucket.active ? "*" : ""),
-          h("span", { className: "name" }, bucket.name),
-          bucket.private ? h("span", { title: "Private" }, "🔒") : null,
-          h("span", { className: "muted" }, `(${bucket.open})`)),
-        button("⋯", () => bucketMenu(bucket), { className: "more", ariaLabel: `Actions for ${bucket.name}` }));
-    }),
-  ];
-  const unlocked = data.buckets.some((bucket) => bucket.private);
+  const listing = view.focus !== "done" && !view.search;
+  const buckets = data.buckets.map((bucket) => {
+    const current = listing && !view.today && bucket.id === view.bucket;
+    const row = bucketRow("buckets", bucket.name, bucket.open, current,
+      () => go("tasks", { today: false, bucket: bucket.id }),
+      bucket.private ? icon("lock", "private") : null,
+      bucket.active ? h("span", { className: "active", title: "Active bucket", role: "img", ariaLabel: "active" }) : null,
+      iconButton("more", `Actions for ${bucket.name}`, () => bucketMenu(bucket), { className: "more" }));
+    row.classList.toggle("cursor", current);
+    return row;
+  });
+  if (!buckets.length) buckets.push(h("p", { className: "empty" }, "No buckets yet. Add one to start."));
+
   const { sync } = data;
+  const status = !sync.set_up ? "Sync isn't set up on the computer (kru sync init)"
+    : sync.running ? "Syncing…" : sync.message ?? "Sync is on";
+  const statusLine = h("p", { className: sync.failed ? "error" : "muted", title: status }, status);
+  const locked = data.locked
+    ? h("p", { className: "muted" }, `${data.locked} private bucket${data.locked === 1 ? "" : "s"} locked`) : null;
+  const options = [
+    sync.set_up ? ["sync", "Sync now", () => quietly("sync"), { disabled: sync.running }] : null,
+    data.undo ? ["undo", "Undo the last change", undoLast] : null,
+    data.locked ? ["unlock", "Unlock private buckets", unlock] : null,
+    data.buckets.some((bucket) => bucket.private) ? ["lock", "Lock private buckets", lock] : null,
+    isPhone() ? null : ["keys", "Keyboard shortcuts", showKeys],
+    ["leave", "Sign out", signOut],
+  ].filter(Boolean);
+
+  if (isPhone()) {
+    fill($("buckets"),
+      [h("h2", {}, "Buckets"), h("span", { className: "space" }), iconButton("plus", "Add a bucket", addBucket)],
+      [...buckets, h("div", { className: "options" }, statusLine, locked ?? "",
+        h("div", {}, ...options.map(([picture, label, run, props]) =>
+          h("button", { type: "button", onclick: run, ...props }, icon(picture), label))))]);
+    return;
+  }
   fill($("buckets"),
-    h("div", { className: "head" }, h("h2", {}, "Buckets"), button("+ add", addBucket)),
-    h("div", { className: "scroll" },
-      ...rows,
-      data.buckets.length ? null : h("p", { className: "empty" }, "No buckets yet. Add one to start."),
-      h("div", { className: "account" },
-        data.locked ? h("p", { className: "muted" }, `🔒 ${data.locked} private bucket(s) locked`) : null,
-        h("p", { className: sync.failed ? "error" : "muted" },
-          !sync.set_up ? "Sync isn't set up on the computer (kru sync init)"
-            : sync.running ? "Syncing…" : sync.message ?? "Sync is on"),
-        h("div", { className: "buttons" },
-          button("Search", searchTasks),
-          data.undo ? button("Undo", undoLast) : null,
-          sync.set_up ? button("Sync", () => quietly("sync"), { disabled: sync.running }) : null,
-          data.locked ? button("Unlock", unlock) : null,
-          unlocked ? button("Lock", lock) : null,
-          button("Sign out", signOut, { className: "quiet" })))));
+    [h("h1", { className: "brand" }, "kru", h("span", { lang: "sa" }, "कृ"))],
+    [
+      bucketRow("today", "Today", dueToday(), listing && view.today, () => go("tasks", { today: true })),
+      bucketRow("done", "Done", 0, view.focus === "done" && !view.search, () => go("done", { search: "" })),
+      h("div", { className: "title" }, h("h2", { className: "label" }, "Buckets"), iconButton("plus", "Add a bucket", addBucket)),
+      ...buckets,
+    ]);
+  $("buckets").querySelector(".account").replaceChildren(statusLine, locked ?? "",
+    h("div", {}, ...options.map(([picture, label, run, props]) => iconButton(picture, label, run, props))));
 }
 
 function drawTasks() {
-  const bucket = bucketById(view.bucket);
   const tasks = tasksIn("tasks");
-  if (view.search) {
-    drawPane("tasks", `Found “${view.search}” (${tasks.length})`, tasks, true,
-      `No open task matches “${view.search}”.`, button("clear", endSearch, { className: "quiet" }));
-    return;
-  }
-  const title = view.today ? `Today (${tasks.length})` : bucket ? `Tasks in ${bucket.name}` : "Tasks";
+  if (view.search) return drawFound("tasks", tasks);
+  const bucket = bucketById(view.bucket);
+  const title = view.today ? "Today" : bucket?.name ?? "Tasks";
   const empty = view.today ? "Nothing due today or overdue."
-    : bucket ? "No open tasks. Add one to start." : "Add a bucket first, in Buckets.";
-  drawPane("tasks", title, tasks, view.today, empty,
-    button("search", searchTasks, { className: "quiet" }), bucket ? button("+ add", addTask) : null);
+    : bucket ? "No open tasks here." : "Add a bucket first.";
+  drawPane("tasks", title, tasks, view.today, empty);
 }
 
 function drawDone() {
-  if (view.search) {
-    const found = tasksIn("done");
-    drawPane("done", `Found in done (${found.length})`, found, true, "No done task matches.",
-      button("clear", endSearch, { className: "quiet" }));
-    return;
-  }
-  drawPane("done", `Done · all buckets (${data.done.length})`, tasksIn("done"), true, "Nothing done yet.");
+  const tasks = tasksIn("done");
+  if (view.search) return drawFound("done", tasks);
+  drawPane("done", "Done", tasks, true, "Nothing done yet.");
 }
 
-function drawPane(name, title, tasks, withBucket, empty, ...extra) {
+/** What a search found, with a switch between open and done tasks. */
+function drawFound(pane, tasks) {
+  const option = (name, label) => button(`${label} ${tasksIn(name).length}`, () => go(name), { ariaPressed: String(name === pane) });
+  drawPane(pane, `“${view.search}”`, tasks, true, `No ${pane === "done" ? "done" : "open"} task matches “${view.search}”.`,
+    h("div", { className: "switch" }, option("tasks", "Open"), option("done", "Done")),
+    iconButton("close", "End the search", endSearch));
+}
+
+const isPlain = (f) => f.kind === "choice" && f.short === f.options[0];
+
+function drawPane(name, title, tasks, withBucket, empty, ...found) {
   const selecting = view.selected && view.focus === name;
-  const head = selecting ? selectionBar() : h("div", { className: "head" },
-    h("h2", {}, title),
-    tasks.length ? button("select", () => {
-      Object.assign(view, { focus: name, selected: new Set(), anchor: null });
-      draw();
-    }, { className: "quiet" }) : null,
-    ...extra);
-  if (!tasks.length) {
-    fill($(name), head, h("div", { className: "scroll" }, h("p", { className: "empty" }, empty)));
-    return;
-  }
+  const startSelecting = () => {
+    Object.assign(view, { focus: name, selected: new Set(), anchor: null });
+    draw();
+  };
+  const head = selecting ? selectionHead() : [
+    h("h2", { title }, title),
+    found.length ? null : h("span", { className: "count" }, String(tasks.length)),
+    h("span", { className: "space" }),
+    ...found,
+    isPhone() && !found.length ? iconButton("search", "Search", searchTasks) : null,
+    !tasks.length ? null : isPhone() ? iconButton("select", "Select tasks", startSelecting)
+      : h("button", { type: "button", className: "quiet", title: "Select tasks", ariaLabel: "Select tasks", onclick: startSelecting },
+        icon("select"), h("span", { className: "label" }, "Select")),
+  ];
+  if (!tasks.length) return fill($(name), head, [h("p", { className: "empty" }, empty)]);
 
   const listed = new Set(ids(tasks));
-  const columns = tasks[0].fields.filter((f) => f.listed).map((f) => f.key);
+  // Only details that say something: not that a task is still to do, or that
+  // its priority is the lowest.
+  const says = (f) => f.listed && f.short !== "" && !isPlain(f);
+  const columns = tasks[0].fields.map((f) => f.key).filter((key) => tasks.some((task) => says(field(task, key))));
   const cells = (task) => [
-    [String(task.num), "tone-info"],
-    ...(withBucket ? [[bucketById(task.bucket)?.name ?? "", ""]] : []),
-    ...columns.map((key) => [field(task, key).short, `tone-${field(task, key).tone}`]),
+    ...(withBucket ? [h("span", { className: "cell muted" }, bucketById(task.bucket)?.name ?? "")] : []),
+    ...columns.map((key) => {
+      const f = field(task, key);
+      if (!says(f)) return h("span", { className: "cell" });
+      return h("span", { className: `cell ${f.kind} tone-${f.tone}`, title: `${f.label}: ${f.short}` },
+        key === "repeat" ? icon("repeat") : null, f.kind === "time" ? friendlyTime(f.short) : f.short);
+    }),
   ];
-  const labels = ["#", ...(withBucket ? ["Bucket"] : []), ...columns.map((key) => field(tasks[0], key).label)];
-  const rows = tasks.map((task) => [task, cells(task)]);
-  // On wide screens the cells are columns, each as wide as its longest text.
-  const widths = labels.map((label, i) =>
-    Math.min(20, Math.max(label.length, ...rows.map(([, texts]) => texts[i][0].length))));
+  const rows = h("div", { className: "rows" },
+    ...tasks.map((task) => taskRow(name, task, cells(task), selecting, listed.has(task.parent))));
+  rows.style.setProperty("--columns", "auto ".repeat(columns.length + (withBucket ? 1 : 0)));
+  fill($(name), head, [rows]);
+}
 
-  const list = h("div", { className: "scroll" },
-    h("div", { className: "columns" }, ...labels.map((label) => h("span", {}, label)), h("span", {}, "Description")),
-    ...rows.map(([task, texts]) => taskRow(name, task, texts, selecting, listed.has(task.parent))));
-  list.style.setProperty("--columns", widths.map((width) => `${width}ch`).join(" "));
-  fill($(name), head, list);
+/** "Fri 2027-01-01 17:00" as "Fri 17:00", "Tomorrow", "1 Mar" and the like. */
+function friendlyTime(text) {
+  const found = text.match(/(\d{4})-(\d\d)-(\d\d)(?: (\d\d:\d\d))?$/);
+  if (!found) return text;
+  const [year, month, day] = found.slice(1, 4).map(Number);
+  const now = new Date();
+  const days = Math.round((Date.UTC(year, month - 1, day) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86_400_000);
+  const format = (options) => new Date(year, month - 1, day).toLocaleDateString(undefined, options);
+  const date = { "-1": "Yesterday", 0: "Today", 1: "Tomorrow" }[days]
+    ?? (days > 1 && days < 7 ? format({ weekday: "short" })
+      : format({ day: "numeric", month: "short", year: year === now.getFullYear() || Math.abs(days) < 180 ? undefined : "numeric" }));
+  return found[4] ? `${date} ${found[4]}` : date;
 }
 
 function taskRow(pane, task, cells, selecting, nested) {
@@ -390,6 +473,8 @@ function taskRow(pane, task, cells, selecting, nested) {
   };
   const parent = taskById(task.parent);
   const subtasks = subtasksOf(task);
+  const priority = field(task, "priority");
+  const extra = (...parts) => h("span", { className: "extra" }, ...parts);
   const classes = ["row", nested && "nested", task.done && "is-done", selected && "selected", view.cursor[pane] === task.id && "cursor"];
   return h("div", { className: classes.filter(Boolean).join(" ") },
     h("button", {
@@ -398,7 +483,7 @@ function taskRow(pane, task, cells, selecting, nested) {
       ariaLabel: selecting ? `Select ${task.description}` : task.done ? `Reopen ${task.description}` : `Mark ${task.description} done`,
       ariaPressed: selecting ? String(selected) : undefined,
       onclick: selecting ? pick : () => toggleDone([task]),
-    }, selecting ? (selected ? "(•)" : "( )") : task.done ? "[x]" : "[ ]"),
+    }, selecting ? tick(selected, "box") : tick(task.done, task.done || isPlain(priority) ? "" : `tone-${priority.tone}`)),
     h("button", {
       type: "button",
       className: "open",
@@ -408,33 +493,45 @@ function taskRow(pane, task, cells, selecting, nested) {
         draw();
         openTask(task);
       },
-    }, h("div", { className: "body" },
-      h("div", { className: "meta" }, ...cells.map(([text, tone]) => h("span", { className: tone }, text))),
-      h("div", { className: "description" }, h("span", { className: "text" }, task.description),
-        subtasks.length ? h("span", { className: "muted" }, ` (${progress(subtasks)})`) : null,
-        parent && !nested ? h("span", { className: "muted" }, ` ‹ ${parent.description}`) : null,
-        task.notes ? h("span", { className: "muted" }, " ≡") : null))),
+    }, h("span", { className: "description" },
+      h("span", { className: "num" }, String(task.num)),
+      h("span", { className: "text" }, task.description),
+      subtasks.length ? extra(icon("done"), ` ${progress(subtasks)}`) : null,
+      parent && !nested ? extra(`in ${parent.description}`) : null,
+      task.notes ? extra(icon("notes")) : null), ...cells),
     // In the today view, one tap puts a task off.
     pane === "tasks" && view.today && !selecting && !view.search
-      ? button("→", () => snoozeTasks([task]), { className: "more", title: "Snooze to tomorrow", ariaLabel: `Snooze ${task.description} to tomorrow` })
+      ? iconButton("snooze", "Snooze to tomorrow", () => snoozeTasks([task]), { className: "later" })
       : null);
 }
 
 const progress = (subtasks) => `${subtasks.filter((task) => task.done).length}/${subtasks.length}`;
 
-/** Replaces a pane's title while several tasks are being selected. */
-function selectionBar() {
+/** What can be done with the selected tasks: icon, label, action, props. */
+function selectionActions() {
   const tasks = selectedTasks();
   const none = !tasks.length;
   const reopen = !none && tasks.every((task) => task.done);
-  return h("div", { className: "head selection" },
-    h("h2", {}, `${tasks.length} selected`),
-    button("cancel", stopSelecting, { className: "quiet" }),
-    button(reopen ? "reopen" : "done", () => toggleDone(tasks), { disabled: none }),
-    button("priority", () => cyclePriority(tasks), { disabled: none }),
-    button("snooze", () => pickSnooze(tasks), { disabled: none || tasks.some((task) => task.done) }),
-    button("move", () => moveTasks(tasks), { disabled: none }),
-    button("remove", () => removeTasks(tasks), { disabled: none, className: "danger" }));
+  return [
+    ["done", reopen ? "Reopen" : "Done", () => toggleDone(tasks), { disabled: none }],
+    ["flag", "Priority", () => cyclePriority(tasks), { disabled: none }],
+    ["snooze", "Snooze", () => pickSnooze(tasks), { disabled: none || tasks.some((task) => task.done) }],
+    ["move", "Move", () => moveTasks(tasks), { disabled: none }],
+    ["trash", "Remove", () => removeTasks(tasks), { disabled: none, className: "danger" }],
+  ];
+}
+
+/** A pane's heading while tasks are being selected. On phones the actions
+    take the place of the tabs. */
+function selectionHead() {
+  return [
+    h("h2", {}, `${selectedTasks().length} selected`),
+    h("span", { className: "space" }),
+    ...(isPhone() ? [] : selectionActions().map(([picture, label, run, { className = "", ...props }]) =>
+      h("button", { type: "button", title: label, ariaLabel: label, onclick: run, className: `quiet ${className}`, ...props },
+        icon(picture), h("span", { className: "label" }, label)))),
+    button("Cancel", stopSelecting),
+  ];
 }
 
 const selectedTasks = () => shownTasks().filter((task) => view.selected?.has(task.id));
@@ -444,15 +541,25 @@ function stopSelecting() {
   draw();
 }
 
+/** The phone view's tabs. */
 function drawTabs() {
-  const due = data.open.filter((task) => task.today).length;
-  const tab = (label, current, onclick) => button(label, onclick, { "aria-current": String(current) });
+  if (!isPhone()) return $("tabs").replaceChildren();
+  if (view.selected) {
+    $("tabs").replaceChildren(...selectionActions().map(([picture, label, run, props]) =>
+      h("button", { type: "button", onclick: run, ...props }, icon(picture), label)));
+    return;
+  }
+  const tab = (picture, label, current, onclick, badge) =>
+    h("button", { type: "button", onclick, "aria-current": String(current) },
+      icon(picture), label, badge ? h("span", { className: "badge" }, String(badge)) : null);
   $("tabs").replaceChildren(
-    tab("Buckets", view.focus === "buckets", () => go("buckets")),
-    tab(due ? `Today ${due}` : "Today", view.focus === "tasks" && view.today, () => go("tasks", { today: true })),
-    tab("Tasks", view.focus === "tasks" && !view.today, () => go("tasks", { today: false })),
-    tab("Done", view.focus === "done", () => go("done")));
+    tab("buckets", "Buckets", view.focus === "buckets", () => go("buckets")),
+    tab("today", "Today", view.focus === "tasks" && view.today && !view.search, () => go("tasks", { today: true }), dueToday()),
+    tab("list", "Tasks", view.focus === "tasks" && (!view.today || !!view.search), () => go("tasks", { today: false })),
+    tab("done", "Done", view.focus === "done", () => go("done", { search: "" })));
 }
+
+$("add").addEventListener("click", () => addTask());
 
 // --- Dialogs
 
@@ -462,7 +569,7 @@ function drawTabs() {
  * runs on Enter or the main button; if it throws, the error is shown and the
  * dialog stays open. `leaving` can refuse to dismiss it.
  */
-function dialog({ large, build, submit, leaving }) {
+function dialog({ className = "", near, build, submit, leaving }) {
   return new Promise((resolve) => {
     const problem = h("p", { className: "error problem", role: "alert" });
     let result;
@@ -489,7 +596,7 @@ function dialog({ large, build, submit, leaving }) {
       },
     });
     const element = h("dialog", {
-      className: large ? "large" : "",
+      className,
       oncancel: (event) => {
         event.preventDefault();
         dismiss();
@@ -506,12 +613,30 @@ function dialog({ large, build, submit, leaving }) {
     form.append(...build({ close, dismiss, problem }));
     document.body.append(element);
     element.showModal();
+    if (near && !isPhone()) placeNear(element, near);
     element.querySelector("[autofocus]")?.focus();
   });
 }
 
+/** Where the button that was clicked last is, or null if a key came after. */
+let clicked = null;
+document.addEventListener("keydown", () => { clicked = null; }, true);
+document.addEventListener("click", (event) => {
+  clicked = event.target.closest("button")?.getBoundingClientRect() ?? null;
+}, true);
+
+/** Puts a menu below its button, or above if there's no room. */
+function placeNear(element, near) {
+  const { offsetWidth: width, offsetHeight: height } = element;
+  const below = near.bottom + 4;
+  const top = below + height < innerHeight - 8 ? below : Math.max(near.top - 4 - height, 8);
+  element.classList.add("placed");
+  element.style.left = `${Math.max(8, Math.min(near.left, innerWidth - width - 8))}px`;
+  element.style.top = `${Math.min(top, Math.max(8, innerHeight - height - 8))}px`;
+}
+
 const dialogHead = (title, dismiss, ...buttons) => h("div", { className: "head" },
-  button("✕", dismiss, { className: "quiet", ariaLabel: "Close" }), h("h2", {}, title), ...buttons);
+  h("h2", {}, title), ...buttons, iconButton("close", "Close", dismiss));
 
 /** Asks for one line of text; `submit` gets it. */
 function prompt(title, submit, { value = "", action = "Save", type = "text", hint, ...props } = {}) {
@@ -528,6 +653,7 @@ function prompt(title, submit, { value = "", action = "Save", type = "text", hin
 /** A yes/no question, answered by `y` and `n` too. Resolves to true or false. */
 async function confirm(question, action, danger = true) {
   const answer = await dialog({
+    className: "question",
     build: ({ close }) => [h("div", {
       className: "content",
       tabIndex: -1,
@@ -539,19 +665,21 @@ async function confirm(question, action, danger = true) {
     },
     h("p", {}, question),
     h("div", { className: "buttons" },
-      button(action, () => close(true), { className: danger ? "danger" : "primary" }),
-      button("Cancel", () => close(false))))],
+      button("Cancel", () => close(false)),
+      button(action, () => close(true), { className: danger ? "danger" : "primary" })))],
     submit: () => undefined,
   });
   return answer === true;
 }
 
-/** A list of buttons; resolves to the picked option's value. */
+/** A menu; resolves to the picked option's value. */
 function pick(title, options) {
   return dialog({
+    className: "menu",
+    near: clicked,
     build: ({ close, dismiss }) => [
       dialogHead(title, dismiss),
-      h("div", { className: "content stack" },
+      h("div", { className: "content" },
         ...options.map(([label, value, className]) => button(label, () => close(value), { className }))),
     ],
     submit: () => undefined,
@@ -594,25 +722,50 @@ const lock = () => quietly("lock");
 
 // --- Tasks
 
+/** Adds a task from a quick-add line to the bucket shown. */
+async function createTask(description) {
+  const known = new Set(ids(data.open));
+  await act("do", { op: "add_task", bucket: view.bucket, description, edits: view.today ? { due: "today" } : {} });
+  // It may have gone to another bucket.
+  const added = data.open.find((task) => !known.has(task.id));
+  if (view.search) go("tasks", { search: "" });
+  view.focus = "tasks";
+  if (tasksIn("tasks").includes(added)) view.cursor.tasks = added.id;
+  draw();
+}
+
+const QUICK_ADD = "You can end with a date, priority, repeat or bucket: Pay rent fri high every month #home";
+
+/** Asks for a new task: in the box above the list, or on phones in a dialog. */
 function addTask() {
   const bucket = bucketById(view.bucket);
   if (!bucket) return addBucket();
-  const { today } = view;
-  const title = `New task in ${bucket.name}${today ? ", due today" : ""}`;
-  return prompt(title, async (description) => {
-    const known = new Set(data.open.map((task) => task.id));
-    await act("do", { op: "add_task", bucket: bucket.id, description, edits: today ? { due: "today" } : {} });
-    // It may have gone to another bucket.
-    const added = data.open.find((task) => !known.has(task.id));
-    if (view.search) go("tasks", { search: "" });
-    view.focus = "tasks";
-    if (tasksIn("tasks").includes(added)) view.cursor.tasks = added.id;
-    draw();
-  }, {
-    action: "Add", autocapitalize: "sentences", enterKeyHint: "done",
-    hint: "End with what you like of: fri, tomorrow 5pm, high, every mon, #bucket",
+  if (!isPhone()) {
+    if (view.selected || view.search || view.focus !== "tasks") go("tasks", { search: "" });
+    $("new-task").focus();
+    return;
+  }
+  return prompt(`New task in ${bucket.name}${view.today ? ", due today" : ""}`, createTask, {
+    action: "Add", autocapitalize: "sentences", enterKeyHint: "done", hint: QUICK_ADD,
   });
 }
+
+$("new-task").title = QUICK_ADD;
+$("composer").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("new-task");
+  const text = input.value;
+  if (!text.trim() || $("composer").dataset.busy) return;
+  $("composer").dataset.busy = "yes";
+  try {
+    await createTask(text);
+    // Unless more was typed meanwhile.
+    if (input.value === text) input.value = "";
+  } catch (err) {
+    sayError(err);
+  }
+  delete $("composer").dataset.busy;
+});
 
 /** Adds a subtask to the task, or another one next to a subtask. */
 function addSubtask(task) {
@@ -654,10 +807,37 @@ async function undoLast() {
   if (await confirm(`Undo the last change: ${summary}?`, "Undo", false)) await change({ op: "undo", change: id });
 }
 
-const searchTasks = () => prompt("Search all buckets", (words) => {
-  go("tasks", { search: words.trim() });
+/** Starts a search: in the sidebar's box, or on phones in a dialog. */
+function searchTasks() {
+  if (!isPhone()) return $("search").select();
+  return prompt("Search all buckets", (words) => {
+    go("tasks", { search: words.trim() });
+    showFound();
+  }, { value: view.search ?? "", action: "Search", type: "search", enterKeyHint: "search", autocapitalize: "off" });
+}
+
+/** Turns to the done tasks if a search found nothing else. */
+function showFound() {
   if (view.search && !tasksIn("tasks").length && tasksIn("done").length) go("done");
-}, { value: view.search ?? "", action: "Search", type: "search", enterKeyHint: "search", autocapitalize: "off" });
+}
+
+$("search").addEventListener("input", () => go("tasks", { search: $("search").value.trim() }));
+
+/** Leaves the search and new-task boxes with Escape, and the search with Enter. */
+document.addEventListener("keydown", (event) => {
+  const input = event.target;
+  if (input !== $("search") && input !== $("new-task")) return;
+  if (event.isComposing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    input.value = "";
+    input.blur();
+    if (input === $("search") && view.search) endSearch();
+  } else if (event.key === "Enter" && input === $("search")) {
+    input.blur();
+    showFound();
+  }
+});
 
 const endSearch = () => go("tasks", { search: "" });
 
@@ -709,8 +889,9 @@ async function openTask(task, focus) {
     if (Object.keys(edits()).length) await act("do", { op: "edit_tasks", ids: [task.id], edits: edits() });
   };
 
+  const action = (picture, label, onclick, props) => h("button", { type: "button", onclick, ...props }, icon(picture), label);
   const next = await dialog({
-    large: true,
+    className: "large panel",
     build: ({ close, dismiss, problem }) => {
       // Moving on to something else saves what was typed first.
       const then = (value) => async () => {
@@ -722,7 +903,7 @@ async function openTask(task, focus) {
         }
       };
       return [
-        dialogHead(`Task #${task.num} · ${bucketById(task.bucket)?.name ?? ""}`, dismiss,
+        dialogHead(`#${task.num} in ${bucketById(task.bucket)?.name ?? ""}`, dismiss,
           h("button", { className: "primary" }, "Save")),
         h("div", { className: "content" },
           problem,
@@ -731,13 +912,13 @@ async function openTask(task, focus) {
           ...editors,
           subtasks?.draw(then, problem),
           h("div", { className: "buttons" },
-            button(task.notes ? "Notes" : "Add notes", then(openNotes)),
+            action("notes", task.notes ? "Notes" : "Add notes", then(openNotes)),
             ...(task.done ? [] : [
-              button("→ tomorrow", then((task) => snoozeTasks([task]))),
-              button("→ next week", then((task) => snoozeTasks([task], true))),
+              action("snooze", "Tomorrow", then((task) => snoozeTasks([task])), { title: "Snooze to tomorrow" }),
+              action("snooze", "Next week", then((task) => snoozeTasks([task], true)), { title: "Snooze to next week" }),
             ]),
-            button("Move", then((task) => moveTasks([task]))),
-            button("Remove", async () => await removeTasks([task]) && close(), { className: "danger" })),
+            action("move", "Move", then((task) => moveTasks([task]))),
+            action("trash", "Remove", async () => await removeTasks([task]) && close(), { className: "danger" })),
           h("dl", { className: "facts" }, ...facts)),
       ];
     },
@@ -780,7 +961,7 @@ function subtaskEditor(task) {
       const subtasks = subtasksOf(task);
       label.textContent = subtasks.length ? `Subtasks (${progress(subtasks)})` : "Subtasks";
       list.replaceChildren(...subtasks.map((subtask) => h("div", { className: `row${subtask.done ? " is-done" : ""}` },
-        button(subtask.done ? "[x]" : "[ ]", tryTo(() => act("do", {
+        button(tick(subtask.done), tryTo(() => act("do", {
           op: "edit_tasks", ids: [subtask.id], edits: { status: subtask.done ? "todo" : "done" },
         })), { className: "check", ariaLabel: `${subtask.done ? "Reopen" : "Finish"} ${subtask.description}` }),
         h("button", { type: "button", className: "open", onclick: then(() => openTask(taskById(subtask.id))) },
@@ -857,7 +1038,7 @@ async function openNotes(task) {
   // The browser may have changed line endings, so compare what it holds.
   const shown = text.value;
   await dialog({
-    large: true,
+    className: "large page",
     build: ({ dismiss, problem }) => [
       dialogHead(`Notes · #${task.num}`, dismiss, h("button", { className: "primary" }, "Save")),
       problem, text,
@@ -869,13 +1050,24 @@ async function openNotes(task) {
 
 // --- Keys, as in the TUI
 
-function keyHints() {
-  if (view.selected) return "j/k move · J/K extend · space done/reopen · p priority · z/Z snooze · m move · r remove · esc clear";
-  const everywhere = "t today · / search · U undo · P/L unlock/lock · S sync · tab next pane";
-  if (view.focus === "buckets") return `j/k move · a add · e rename · r remove · u use · ${everywhere}`;
-  const task = "A add subtask · e edit · o notes · s status · p priority · d due · z/Z snooze · m move · r remove";
-  return `j/k move · J/K select · ${view.focus === "tasks" ? "a add · " : ""}space ${view.focus === "tasks" ? "done" : "reopen"} · ${task} · ${everywhere}`;
-}
+const KEYS = [
+  ["Move up and down", "j", "k"], ["Select several", "J", "K"], ["Buckets or tasks", "h", "l"], ["Next pane", "Tab"],
+  ["Add a task or bucket", "a"], ["Add a subtask", "A"], ["Edit a task or bucket", "e"], ["Notes", "o"],
+  ["Done or reopen", "Space"], ["Status", "s"], ["Priority", "p"], ["Due date", "d"],
+  ["Snooze to tomorrow", "z"], ["Snooze to next week", "Z"], ["Move to a bucket", "m"], ["Remove", "r"],
+  ["Make a bucket active", "u"], ["Today", "t"], ["Search", "/"], ["Undo", "U"], ["Sync", "S"],
+  ["Unlock or lock private", "P", "L"], ["Cancel", "Esc"], ["These shortcuts", "?"],
+];
+
+const showKeys = () => dialog({
+  className: "shortcuts",
+  build: ({ dismiss }) => [
+    dialogHead("Keyboard shortcuts", dismiss),
+    h("div", { className: "content" }, ...KEYS.map(([label, ...keys]) =>
+      h("div", {}, h("span", {}, label), h("span", {}, ...keys.map((key) => h("kbd", {}, key)))))),
+  ],
+  submit: () => undefined,
+});
 
 function step(by, extend) {
   if (view.focus === "buckets") {
@@ -911,8 +1103,9 @@ const everywhereKeys = {
   J: () => step(1, true), K: () => step(-1, true),
   h: () => go("buckets"), ArrowLeft: () => go("buckets"),
   l: () => go("tasks"), ArrowRight: () => go("tasks"),
-  t: () => go("tasks", { today: !view.today }),
+  t: () => go("tasks", { today: view.focus === "done" || !view.today }),
   "/": searchTasks,
+  "?": showKeys,
   U: undoLast,
   S: () => quietly("sync"),
   P: () => (data.locked ? unlock() : say("No locked private buckets", { error: true })),
@@ -939,7 +1132,7 @@ const taskKeys = {
 };
 
 document.addEventListener("keydown", (event) => {
-  if (!data || document.querySelector("dialog")) return;
+  if (!data || document.querySelector("dialog") || event.target instanceof HTMLInputElement) return;
   if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key === "z") {
     event.preventDefault();
     undoLast();
@@ -966,9 +1159,12 @@ document.addEventListener("keydown", (event) => {
   }
   if (!run) return;
   event.preventDefault();
-  document.body.classList.add("keyboard");
+  // Shows the highlighted task until the mouse or a finger takes over.
+  document.documentElement.classList.add("keyboard");
   run();
 });
+
+document.addEventListener("pointerdown", () => document.documentElement.classList.remove("keyboard"));
 
 // --- Starting
 
@@ -981,6 +1177,7 @@ async function start() {
   poll();
 }
 
+chooseView();
 start().catch((err) => {
   if (err instanceof SignedOut) return;
   showSignIn();
